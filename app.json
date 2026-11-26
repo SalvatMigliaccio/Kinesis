@@ -1,15 +1,19 @@
 {
   "expo": {
-    "name": "kinesis-scaffold",
-    "slug": "kinesis-scaffold",
-    "version": "1.0.0",
-    "orientation": "portrait",
+    "name": "Kinesis",
+    "slug": "kinesis",
+    "scheme": "kinesis",
+    "version": "0.1.0",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "app.kinesis.gestionale"
     },
     "android": {
+      "package": "app.kinesis.gestionale",
+      "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -18,8 +22,33 @@
       },
       "predictiveBackGestureEnabled": false
     },
-    "web": {
-      "favicon": "./assets/favicon.png"
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true,
+          "enableFTS": true
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true,
+          "faceIDPermission": "Kinesis usa Face ID per sbloccare l'app."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Kinesis usa Face ID per sbloccare l'app."
+        }
+      ],
+      "expo-sharing"
+    ],
+    "experiments": {
+      "typedRoutes": true
     }
   }
 }

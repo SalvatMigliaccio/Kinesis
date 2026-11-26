@@ -1,0 +1,8 @@
+node_modules
+drizzle
+android
+ios
+.expo
+dist
+docs
+package-lock.json

@@ -1,0 +1,89 @@
+/**
+ * Gate di sblocco (docs/09-architettura.md §8.2): finché l'app non è sbloccata non monta
+ * nessuna schermata con dati. Gestisce blocco per inattività e dopo il background.
+ */
+import { useEffect, useRef, type ReactNode } from 'react';
+import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
+
+import { BACKGROUND_GRACE_MS, session, type SessionState } from '../../application/session';
+import { it } from '../../i18n/it';
+import { Body, Button, Screen, Title } from '../../ui/components';
+import { colors } from '../../ui/theme';
+import { SetupScreen } from './SetupScreen';
+import { UnlockScreen } from './UnlockScreen';
+import { useSession } from './useSession';
+
+const selectStatus = (s: SessionState) => s.status;
+const selectError = (s: SessionState) => s.errorMessage;
+
+export function SessionGate({ children }: { children: ReactNode }) {
+  const status = useSession(selectStatus);
+  const errorMessage = useSession(selectError);
+  const backgroundSince = useRef<number | null>(null);
+
+  useEffect(() => {
+    void session.start();
+  }, []);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        const since = backgroundSince.current;
+        backgroundSince.current = null;
+        if (since !== null && Date.now() - since > BACKGROUND_GRACE_MS) session.lock();
+        else session.touch();
+      } else {
+        backgroundSince.current ??= Date.now();
+      }
+    });
+    const timer = setInterval(() => session.checkInactivity(), 15_000);
+    return () => {
+      subscription.remove();
+      clearInterval(timer);
+    };
+  }, []);
+
+  switch (status) {
+    case 'starting':
+      return (
+        <View style={styles.center}>
+          <ActivityIndicator color={colors.primary} />
+        </View>
+      );
+    case 'needs_setup':
+      return <SetupScreen />;
+    case 'locked':
+      return <UnlockScreen />;
+    case 'error':
+      return (
+        <Screen>
+          <Title>{it.error.title}</Title>
+          <Body muted>{errorMessage}</Body>
+          <Button label={it.error.retry} onPress={() => void session.start()} />
+        </Screen>
+      );
+    case 'unlocked':
+      return (
+        <View
+          style={styles.fill}
+          // Ogni tocco azzera il timer di inattività senza intercettare il gesto.
+          onStartShouldSetResponderCapture={() => {
+            session.touch();
+            return false;
+          }}
+        >
+          {children}
+        </View>
+      );
+  }
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.background,
+  },
+});
