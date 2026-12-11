@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a0dd2d03-4de4-4ee2-ac80-dba04593469d",
+  "id": "6fb25429-cb1a-4e9c-b9d6-06cb1abd9e17",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "appointment": {
@@ -164,8 +164,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "series_id": {
-          "name": "series_id",
+        "plan_line_id": {
+          "name": "plan_line_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -209,21 +209,21 @@
           ],
           "isUnique": false
         },
-        "item_series_idx": {
-          "name": "item_series_idx",
+        "item_plan_line_idx": {
+          "name": "item_plan_line_idx",
           "columns": [
-            "series_id"
+            "plan_line_id"
           ],
           "isUnique": false
         },
-        "item_one_series_per_appointment": {
-          "name": "item_one_series_per_appointment",
+        "item_one_line_per_appointment": {
+          "name": "item_one_line_per_appointment",
           "columns": [
             "appointment_id",
-            "series_id"
+            "plan_line_id"
           ],
           "isUnique": true,
-          "where": "\"appointment_item\".\"series_id\" is not null"
+          "where": "\"appointment_item\".\"plan_line_id\" is not null"
         }
       },
       "foreignKeys": {
@@ -253,12 +253,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "appointment_item_series_id_session_series_id_fk": {
-          "name": "appointment_item_series_id_session_series_id_fk",
+        "appointment_item_plan_line_id_plan_line_id_fk": {
+          "name": "appointment_item_plan_line_id_plan_line_id_fk",
           "tableFrom": "appointment_item",
-          "tableTo": "session_series",
+          "tableTo": "plan_line",
           "columnsFrom": [
-            "series_id"
+            "plan_line_id"
           ],
           "columnsTo": [
             "id"
@@ -275,6 +275,44 @@
           "value": "\"appointment_item\".\"due_cents\" >= 0"
         }
       }
+    },
+    "backup_blob": {
+      "name": "backup_blob",
+      "columns": {
+        "sha256": {
+          "name": "sha256",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "drive_file_id": {
+          "name": "drive_file_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "size_bytes": {
+          "name": "size_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "uploaded_at": {
+          "name": "uploaded_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
     },
     "backup_log": {
       "name": "backup_log",
@@ -319,6 +357,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "documents_count": {
+          "name": "documents_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "size_bytes": {
@@ -408,6 +453,402 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "document": {
+      "name": "document",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "patient_id": {
+          "name": "patient_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "plan_id": {
+          "name": "plan_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "document_on": {
+          "name": "document_on",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "files_count": {
+          "name": "files_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "total_size_bytes": {
+          "name": "total_size_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "document_patient_date_idx": {
+          "name": "document_patient_date_idx",
+          "columns": [
+            "patient_id",
+            "document_on"
+          ],
+          "isUnique": false
+        },
+        "document_patient_kind_idx": {
+          "name": "document_patient_kind_idx",
+          "columns": [
+            "patient_id",
+            "kind"
+          ],
+          "isUnique": false
+        },
+        "document_plan_idx": {
+          "name": "document_plan_idx",
+          "columns": [
+            "plan_id"
+          ],
+          "isUnique": false
+        },
+        "document_deleted_idx": {
+          "name": "document_deleted_idx",
+          "columns": [
+            "deleted_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "document_patient_id_patient_id_fk": {
+          "name": "document_patient_id_patient_id_fk",
+          "tableFrom": "document",
+          "tableTo": "patient",
+          "columnsFrom": [
+            "patient_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "document_plan_id_treatment_plan_id_fk": {
+          "name": "document_plan_id_treatment_plan_id_fk",
+          "tableFrom": "document",
+          "tableTo": "treatment_plan",
+          "columnsFrom": [
+            "plan_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "document_kind_values": {
+          "name": "document_kind_values",
+          "value": "\"document\".\"kind\" in ('report', 'image', 'prescription', 'consent')"
+        },
+        "document_files_positive": {
+          "name": "document_files_positive",
+          "value": "\"document\".\"files_count\" >= 1"
+        },
+        "document_title_length": {
+          "name": "document_title_length",
+          "value": "length(\"document\".\"title\") between 1 and 120"
+        }
+      }
+    },
+    "document_event": {
+      "name": "document_event",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "document_id": {
+          "name": "document_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "patient_id": {
+          "name": "patient_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "at": {
+          "name": "at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "document_event_patient_idx": {
+          "name": "document_event_patient_idx",
+          "columns": [
+            "patient_id",
+            "at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "document_event_document_id_document_id_fk": {
+          "name": "document_event_document_id_document_id_fk",
+          "tableFrom": "document_event",
+          "tableTo": "document",
+          "columnsFrom": [
+            "document_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "document_event_patient_id_patient_id_fk": {
+          "name": "document_event_patient_id_patient_id_fk",
+          "tableFrom": "document_event",
+          "tableTo": "patient",
+          "columnsFrom": [
+            "patient_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "document_file": {
+      "name": "document_file",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "document_id": {
+          "name": "document_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "mime_type": {
+          "name": "mime_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "size_bytes": {
+          "name": "size_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "page_count": {
+          "name": "page_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "vault_file": {
+          "name": "vault_file",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "content_key": {
+          "name": "content_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "content_nonce": {
+          "name": "content_nonce",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "content_sha256": {
+          "name": "content_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "thumb_file": {
+          "name": "thumb_file",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "thumb_nonce": {
+          "name": "thumb_nonce",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "document_file_doc_idx": {
+          "name": "document_file_doc_idx",
+          "columns": [
+            "document_id",
+            "position"
+          ],
+          "isUnique": false
+        },
+        "document_file_vault_unique": {
+          "name": "document_file_vault_unique",
+          "columns": [
+            "vault_file"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "document_file_document_id_document_id_fk": {
+          "name": "document_file_document_id_document_id_fk",
+          "tableFrom": "document_file",
+          "tableTo": "document",
+          "columnsFrom": [
+            "document_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "document_file_size_limit": {
+          "name": "document_file_size_limit",
+          "value": "\"document_file\".\"size_bytes\" between 1 and 26214400"
+        }
+      }
+    },
     "patient": {
       "name": "patient",
       "columns": {
@@ -448,6 +889,34 @@
         },
         "tax_code": {
           "name": "tax_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "birth_on": {
+          "name": "birth_on",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "address": {
+          "name": "address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "prescribing_doctor": {
+          "name": "prescribing_doctor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "privacy_consent_on": {
+          "name": "privacy_consent_on",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -539,8 +1008,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "series_id": {
-          "name": "series_id",
+        "plan_id": {
+          "name": "plan_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -612,10 +1081,10 @@
           ],
           "isUnique": false
         },
-        "payment_series_idx": {
-          "name": "payment_series_idx",
+        "payment_plan_idx": {
+          "name": "payment_plan_idx",
           "columns": [
-            "series_id"
+            "plan_id"
           ],
           "isUnique": false
         }
@@ -634,12 +1103,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "payment_series_id_session_series_id_fk": {
-          "name": "payment_series_id_session_series_id_fk",
+        "payment_plan_id_treatment_plan_id_fk": {
+          "name": "payment_plan_id_treatment_plan_id_fk",
           "tableFrom": "payment",
-          "tableTo": "session_series",
+          "tableTo": "treatment_plan",
           "columnsFrom": [
-            "series_id"
+            "plan_id"
           ],
           "columnsTo": [
             "id"
@@ -654,6 +1123,10 @@
         "payment_amount_positive": {
           "name": "payment_amount_positive",
           "value": "\"payment\".\"amount_cents\" > 0"
+        },
+        "payment_method_values": {
+          "name": "payment_method_values",
+          "value": "\"payment\".\"method\" in ('cash', 'card', 'bank_transfer')"
         }
       }
     },
@@ -717,6 +1190,14 @@
             "appointment_item_id"
           ],
           "isUnique": false
+        },
+        "allocation_unique_pair": {
+          "name": "allocation_unique_pair",
+          "columns": [
+            "payment_id",
+            "appointment_item_id"
+          ],
+          "isUnique": true
         }
       },
       "foreignKeys": {
@@ -756,8 +1237,8 @@
         }
       }
     },
-    "series_count_change": {
-      "name": "series_count_change",
+    "plan_change": {
+      "name": "plan_change",
       "columns": {
         "id": {
           "name": "id",
@@ -766,25 +1247,39 @@
           "notNull": true,
           "autoincrement": false
         },
-        "series_id": {
-          "name": "series_id",
+        "plan_id": {
+          "name": "plan_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "old_count": {
-          "name": "old_count",
-          "type": "integer",
+        "plan_line_id": {
+          "name": "plan_line_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "field": {
+          "name": "field",
+          "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "new_count": {
-          "name": "new_count",
-          "type": "integer",
+        "old_value": {
+          "name": "old_value",
+          "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "new_value": {
+          "name": "new_value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "changed_at": {
@@ -797,12 +1292,122 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "series_count_change_series_id_session_series_id_fk": {
-          "name": "series_count_change_series_id_session_series_id_fk",
-          "tableFrom": "series_count_change",
-          "tableTo": "session_series",
+        "plan_change_plan_id_treatment_plan_id_fk": {
+          "name": "plan_change_plan_id_treatment_plan_id_fk",
+          "tableFrom": "plan_change",
+          "tableTo": "treatment_plan",
           "columnsFrom": [
-            "series_id"
+            "plan_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "plan_change_plan_line_id_plan_line_id_fk": {
+          "name": "plan_change_plan_line_id_plan_line_id_fk",
+          "tableFrom": "plan_change",
+          "tableTo": "plan_line",
+          "columnsFrom": [
+            "plan_line_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "plan_installment": {
+      "name": "plan_installment",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "plan_id": {
+          "name": "plan_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "due_on": {
+          "name": "due_on",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "cancelled_at": {
+          "name": "cancelled_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "installment_number_unique": {
+          "name": "installment_number_unique",
+          "columns": [
+            "plan_id",
+            "number"
+          ],
+          "isUnique": true
+        },
+        "installment_plan_due_idx": {
+          "name": "installment_plan_due_idx",
+          "columns": [
+            "plan_id",
+            "due_on"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "plan_installment_plan_id_treatment_plan_id_fk": {
+          "name": "plan_installment_plan_id_treatment_plan_id_fk",
+          "tableFrom": "plan_installment",
+          "tableTo": "treatment_plan",
+          "columnsFrom": [
+            "plan_id"
           ],
           "columnsTo": [
             "id"
@@ -813,10 +1418,176 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
+      "checkConstraints": {
+        "installment_amount_positive": {
+          "name": "installment_amount_positive",
+          "value": "\"plan_installment\".\"amount_cents\" > 0"
+        }
+      }
+    },
+    "plan_line": {
+      "name": "plan_line",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "plan_id": {
+          "name": "plan_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "treatment_type_id": {
+          "name": "treatment_type_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sessions_count": {
+          "name": "sessions_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "agreed_price_cents": {
+          "name": "agreed_price_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "duration_min": {
+          "name": "duration_min",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "plan_line_unique_treatment": {
+          "name": "plan_line_unique_treatment",
+          "columns": [
+            "plan_id",
+            "treatment_type_id"
+          ],
+          "isUnique": true
+        },
+        "plan_line_plan_idx": {
+          "name": "plan_line_plan_idx",
+          "columns": [
+            "plan_id",
+            "position"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "plan_line_plan_id_treatment_plan_id_fk": {
+          "name": "plan_line_plan_id_treatment_plan_id_fk",
+          "tableFrom": "plan_line",
+          "tableTo": "treatment_plan",
+          "columnsFrom": [
+            "plan_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "plan_line_treatment_type_id_treatment_type_id_fk": {
+          "name": "plan_line_treatment_type_id_treatment_type_id_fk",
+          "tableFrom": "plan_line",
+          "tableTo": "treatment_type",
+          "columnsFrom": [
+            "treatment_type_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "plan_line_sessions_positive": {
+          "name": "plan_line_sessions_positive",
+          "value": "\"plan_line\".\"sessions_count\" >= 1"
+        },
+        "plan_line_price_non_negative": {
+          "name": "plan_line_price_non_negative",
+          "value": "\"plan_line\".\"agreed_price_cents\" >= 0"
+        },
+        "plan_line_duration_range": {
+          "name": "plan_line_duration_range",
+          "value": "\"plan_line\".\"duration_min\" between 5 and 240"
+        }
+      }
+    },
+    "setting": {
+      "name": "setting",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "value": {
+          "name": "value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "session_series": {
-      "name": "session_series",
+    "treatment_plan": {
+      "name": "treatment_plan",
       "columns": {
         "id": {
           "name": "id",
@@ -832,16 +1603,9 @@
           "notNull": true,
           "autoincrement": false
         },
-        "treatment_type_id": {
-          "name": "treatment_type_id",
+        "title": {
+          "name": "title",
           "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "planned_count": {
-          "name": "planned_count",
-          "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -851,6 +1615,42 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "weekly_frequency": {
+          "name": "weekly_frequency",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "payment_mode": {
+          "name": "payment_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'per_session'"
+        },
+        "installment_count": {
+          "name": "installment_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "installment_cadence": {
+          "name": "installment_cadence",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "schedule_rule": {
+          "name": "schedule_rule",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "status": {
@@ -891,8 +1691,8 @@
         }
       },
       "indexes": {
-        "series_patient_idx": {
-          "name": "series_patient_idx",
+        "plan_patient_idx": {
+          "name": "plan_patient_idx",
           "columns": [
             "patient_id",
             "status"
@@ -901,25 +1701,12 @@
         }
       },
       "foreignKeys": {
-        "session_series_patient_id_patient_id_fk": {
-          "name": "session_series_patient_id_patient_id_fk",
-          "tableFrom": "session_series",
+        "treatment_plan_patient_id_patient_id_fk": {
+          "name": "treatment_plan_patient_id_patient_id_fk",
+          "tableFrom": "treatment_plan",
           "tableTo": "patient",
           "columnsFrom": [
             "patient_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "session_series_treatment_type_id_treatment_type_id_fk": {
-          "name": "session_series_treatment_type_id_treatment_type_id_fk",
-          "tableFrom": "session_series",
-          "tableTo": "treatment_type",
-          "columnsFrom": [
-            "treatment_type_id"
           ],
           "columnsTo": [
             "id"
@@ -931,42 +1718,23 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {
-        "series_planned_positive": {
-          "name": "series_planned_positive",
-          "value": "\"session_series\".\"planned_count\" >= 1"
+        "plan_frequency_range": {
+          "name": "plan_frequency_range",
+          "value": "\"treatment_plan\".\"weekly_frequency\" between 1 and 7"
+        },
+        "plan_payment_mode_values": {
+          "name": "plan_payment_mode_values",
+          "value": "\"treatment_plan\".\"payment_mode\" in ('per_session', 'upfront', 'installments')"
+        },
+        "plan_status_values": {
+          "name": "plan_status_values",
+          "value": "\"treatment_plan\".\"status\" in ('active', 'completed', 'interrupted')"
+        },
+        "plan_installments_consistent": {
+          "name": "plan_installments_consistent",
+          "value": "\"treatment_plan\".\"payment_mode\" <> 'installments' or coalesce(\"treatment_plan\".\"installment_count\", 0) >= 2"
         }
       }
-    },
-    "setting": {
-      "name": "setting",
-      "columns": {
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "value": {
-          "name": "value",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
     },
     "treatment_type": {
       "name": "treatment_type",
@@ -984,6 +1752,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'session'"
         },
         "price_cents": {
           "name": "price_cents",
@@ -1005,6 +1781,22 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "is_active": {
+          "name": "is_active",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": true
+        },
+        "plan_eligible": {
+          "name": "plan_eligible",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": true
         },
         "sort_order": {
           "name": "sort_order",
@@ -1048,6 +1840,10 @@
         "treatment_duration_range": {
           "name": "treatment_duration_range",
           "value": "\"treatment_type\".\"usual_duration_min\" between 5 and 240"
+        },
+        "treatment_kind_values": {
+          "name": "treatment_kind_values",
+          "value": "\"treatment_type\".\"kind\" in ('visit', 'session', 'check', 'online')"
         }
       }
     }
