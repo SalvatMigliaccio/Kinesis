@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Kinesis – Calendario</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0B57D0}a:hover{color:#0842A0}
+</style>
+</helmet>
+<div style="width: 1280px; height: 840px; display: flex; font-family: Inter, system-ui, sans-serif; background: #F0F5FE; color: #1F1F1F; overflow: hidden">
+
+<nav aria-label="Menu principale" style="width: 240px; flex-shrink: 0; box-sizing: border-box; padding: 20px 16px; background: #FFFFFF; border-right: 1px solid #E1E7F0; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px">
+<div style="width: 40px; height: 40px; border-radius: 12px; background: #1A73E8; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg></div>
+<span style="font-size: 20px; font-weight: 700; letter-spacing: -0.01em">Kinesis</span>
+</div>
+<a href="#" style="display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 20px; margin-bottom: 12px; border-radius: 16px; background: #D3E3FD; color: #0B57D0; font-size: 15px; font-weight: 600; text-decoration: none; box-shadow: 0 1px 3px rgba(60,64,67,.25)"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Nuovo appuntamento</a>
+<a href="Main.dc.html" style="display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 16px; border-radius: 22px; color: #3C4043; font-size: 14px; font-weight: 500; text-decoration: none"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+<a href="Calendario.dc.html" aria-current="page" style="display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 16px; border-radius: 22px; background: #D3E3FD; color: #0B57D0; font-size: 14px; font-weight: 600; text-decoration: none"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Calendario</a>
+<a href="Pazienti.dc.html" style="display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 16px; border-radius: 22px; color: #3C4043; font-size: 14px; font-weight: 500; text-decoration: none"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .7 3.2 2.5 3.5 5.2"/></svg>Pazienti</a>
+<a href="Prestazioni.dc.html" style="display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 16px; border-radius: 22px; color: #3C4043; font-size: 14px; font-weight: 500; text-decoration: none"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>Prestazioni</a>
+<a href="Report.dc.html" style="display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 16px; border-radius: 22px; color: #3C4043; font-size: 14px; font-weight: 500; text-decoration: none"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V11M11 20V5M17 20v-7M3 20h18"/></svg>Report incassi</a>
+<div style="margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 14px; background: #F0F5FE">
+<span style="font-size: 12px; font-weight: 600; color: #5F6368">Legenda</span>
+<span style="display: flex; align-items: center; gap: 8px; font-size: 13px"><span style="width: 12px; height: 12px; border-radius: 4px; background: #0B57D0"></span>Tecarterapia</span>
+<span style="display: flex; align-items: center; gap: 8px; font-size: 13px"><span style="width: 12px; height: 12px; border-radius: 4px; background: #1A73E8"></span>Rieducazione motoria</span>
+<span style="display: flex; align-items: center; gap: 8px; font-size: 13px"><span style="width: 12px; height: 12px; border-radius: 4px; background: #A8C7FA"></span>Kinesiterapia</span>
+<span style="display: flex; align-items: center; gap: 8px; font-size: 13px"><span style="width: 12px; height: 12px; border-radius: 4px; background: #D3E3FD; border: 1px solid #A8C7FA; box-sizing: border-box"></span>Massoterapia</span>
+<span style="display: flex; align-items: center; gap: 8px; font-size: 13px"><span style="width: 12px; height: 12px; border-radius: 4px; border: 1.5px dashed #80868B; box-sizing: border-box"></span>Disdetto</span>
+</div>
+</nav>
+
+<main style="flex: 1; min-width: 0; box-sizing: border-box; padding: 20px 24px; display: flex; flex-direction: column; gap: 14px">
+<header style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+<button type="button" style="height: 40px; padding: 0 18px; border-radius: 20px; border: 1px solid #DADCE0; background: #FFFFFF; font: inherit; font-size: 14px; font-weight: 600; color: #1F1F1F">Oggi</button>
+<button type="button" aria-label="Settimana precedente" style="width: 40px; height: 40px; border-radius: 20px; border: 0; background: transparent; color: #3C4043; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6"/></svg></button>
+<button type="button" aria-label="Settimana successiva" style="width: 40px; height: 40px; border-radius: 20px; border: 0; background: transparent; color: #3C4043; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></button>
+<h1 style="margin: 0 0 0 4px; font-size: 22px; font-weight: 600">30 nov – 5 dic 2026</h1>
+<div role="group" aria-label="Vista" style="margin-left: auto; display: flex; padding: 4px; border-radius: 22px; background: #FFFFFF; border: 1px solid #DADCE0">
+<button type="button" style="height: 34px; padding: 0 16px; border-radius: 17px; border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 500; color: #3C4043">Giorno</button>
+<button type="button" aria-pressed="true" style="height: 34px; padding: 0 16px; border-radius: 17px; border: 0; background: #D3E3FD; font: inherit; font-size: 14px; font-weight: 600; color: #0B57D0">Settimana</button>
+<button type="button" style="height: 34px; padding: 0 16px; border-radius: 17px; border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 500; color: #3C4043">Mese</button>
+</div>
+</header>
+
+<section aria-label="Calendario settimanale" style="flex: 1; min-height: 0; border-radius: 20px; background: #FFFFFF; display: flex; flex-direction: column; overflow: hidden">
+<div style="display: flex; border-bottom: 1px solid #E1E7F0">
+<div style="width: 56px; flex-shrink: 0"></div>
+<sc-for list="{{days}}" as="d" hint-placeholder-count="6">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 10px">
+<span style="font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: {{d.labelFg}}">{{d.label}}</span>
+<span style="width: 40px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 600; background: {{d.numBg}}; color: {{d.numFg}}">{{d.num}}</span>
+</div>
+</sc-for>
+</div>
+<div style="flex: 1; display: flex; position: relative">
+<div style="width: 56px; flex-shrink: 0; display: flex; flex-direction: column">
+<sc-for list="{{hours}}" as="h" hint-placeholder-count="12">
+<div style="height: 52px; flex-shrink: 0; position: relative"><span style="position: absolute; top: -7px; right: 8px; font-size: 11px; color: #5F6368">{{h}}</span></div>
+</sc-for>
+</div>
+<sc-for list="{{days}}" as="d" hint-placeholder-count="6">
+<div style="flex: 1; min-width: 0; position: relative; border-left: 1px solid #E8EAED; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 51px, #E8EAED 51px, #E8EAED 52px); background-color: {{d.colBg}}">
+<sc-for list="{{d.events}}" as="e" hint-placeholder-count="2">
+<div style="position: absolute; left: 4px; right: 6px; top: {{e.top}}px; height: {{e.h}}px; box-sizing: border-box; padding: 5px 8px; border-radius: 8px; overflow: hidden; background: {{e.bg}}; color: {{e.fg}}; border: {{e.border}}; display: flex; flex-direction: column; gap: 1px">
+<span style="font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: {{e.deco}}">{{e.name}}</span>
+<span style="font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{e.when}}</span>
+</div>
+</sc-for>
+<sc-if value="{{d.today}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; right: 0; top: 79px; height: 2px; background: #EA4335"><span style="position: absolute; left: -6px; top: -5px; width: 12px; height: 12px; border-radius: 6px; background: #EA4335"></span></div>
+<div style="position: absolute; left: 4px; right: 6px; top: 315px; height: 49px; box-sizing: border-box; border-radius: 8px; border: 1.5px dashed #1A73E8; background: #F0F5FE; color: #0B57D0; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; font-weight: 600"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Slot libero</div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":840}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const H = 52;
+    const T = {
+      teca: { bg: '#0B57D0', fg: '#FFFFFF', label: 'Tecarterapia' },
+      riab: { bg: '#1A73E8', fg: '#FFFFFF', label: 'Rieducazione' },
+      kine: { bg: '#A8C7FA', fg: '#062E6F', label: 'Kinesiterapia' },
+      mass: { bg: '#D3E3FD', fg: '#0B57D0', label: 'Massoterapia' },
+      linf: { bg: '#C2E7FF', fg: '#004A77', label: 'Linfodrenaggio' }
+    };
+    const fmt = (x) => { const h = Math.floor(x); const m = Math.round((x - h) * 60); return h + ':' + String(m).padStart(2, '0'); };
+    const ev = (s, d, name, t, off) => {
+      const k = T[t];
+      return {
+        top: (s - 8) * H + 1, h: d * H - 3, name,
+        when: fmt(s) + ' – ' + fmt(s + d) + ' · ' + k.label,
+        bg: off ? '#FFFFFF' : k.bg, fg: off ? '#5F6368' : k.fg,
+        border: off ? '1.5px dashed #80868B' : '0', deco: off ? 'line-through' : 'none'
+      };
+    };
+    const day = (label, num, today, events) => ({
+      label, num, today, events,
+      labelFg: today ? '#0B57D0' : '#5F6368',
+      numBg: today ? '#0B57D0' : 'transparent', numFg: today ? '#FFFFFF' : '#1F1F1F',
+      colBg: today ? '#F8FBFF' : '#FFFFFF'
+    });
+    return {
+      hours: ['8:00','9:00','10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00'],
+      days: [
+        day('LUN', 30, true, [ev(8.5, .75, 'Laura Bianchi', 'mass'), ev(9.25, .75, 'Paolo Ferrara', 'riab'), ev(10, .75, 'Marco Esposito', 'teca'), ev(11, .75, 'Giulia Russo', 'mass'), ev(15, 1, 'Antonio De Luca', 'kine'), ev(16.5, 1, 'Sara Romano', 'linf')]),
+        day('MAR', 1, false, [ev(9, 1, 'Francesca Greco', 'riab'), ev(10.5, .75, 'Luca Marino', 'teca'), ev(14.5, .75, 'Elena Conti', 'mass'), ev(17, 1, 'Roberto Gallo', 'kine')]),
+        day('MER', 2, false, [ev(8.5, .75, 'Marco Esposito', 'teca'), ev(11, 1, 'Paolo Ferrara', 'riab'), ev(12.5, .75, 'Chiara Costa', 'mass', true), ev(15.5, 1, 'Sara Romano', 'linf')]),
+        day('GIO', 3, false, [ev(9.5, .75, 'Giulia Russo', 'mass'), ev(10.5, 1, 'Davide Fontana', 'riab'), ev(16, 1, 'Antonio De Luca', 'kine'), ev(17.5, .75, 'Luca Marino', 'teca')]),
+        day('VEN', 4, false, [ev(8.5, .75, 'Marco Esposito', 'teca'), ev(9.5, 1, 'Francesca Greco', 'riab'), ev(11, .75, 'Laura Bianchi', 'mass'), ev(15, .75, 'Elena Conti', 'mass'), ev(16, 1, 'Roberto Gallo', 'kine')]),
+        day('SAB', 5, false, [ev(9, 1, 'Davide Fontana', 'riab'), ev(10.5, .75, 'Chiara Costa', 'mass')])
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

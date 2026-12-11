@@ -1,0 +1,29 @@
+{
+  "font": { "family": "Inter", "fallback": "system-ui, sans-serif", "weights": [400, 500, 600, 700] },
+  "color": {
+    "primary": "#0B57D0",
+    "primaryBright": "#1A73E8",
+    "primaryContainer": "#D3E3FD",
+    "primarySoft": "#A8C7FA",
+    "surface": "#FFFFFF",
+    "background": "#F0F5FE",
+    "text": "#1F1F1F",
+    "textSecondary": "#3C4043",
+    "textMuted": "#5F6368",
+    "border": "#DADCE0",
+    "divider": "#EEF1F5",
+    "nowLine": "#EA4335",
+    "status": {
+      "scheduled": { "bg": "#E8EAED", "fg": "#3C4043" },
+      "next": { "bg": "#D3E3FD", "fg": "#0B57D0" },
+      "paid": { "bg": "#E6F4EA", "fg": "#137333" },
+      "toCollect": { "bg": "#FEF7E0", "fg": "#8A4B00" },
+      "cancelled": { "bg": "#FFFFFF", "fg": "#5F6368", "border": "1.5px dashed #80868B" }
+    },
+    "serviceColors": ["#0B57D0", "#1A73E8", "#A8C7FA", "#D3E3FD", "#C2E7FF", "#80868B"]
+  },
+  "radius": { "chip": 12, "input": 12, "button": 22, "card": 24, "dialog": 28 },
+  "spacing": { "screenPadding": 24, "cardPadding": 20, "gap": 16 },
+  "touchTarget": { "min": 44 },
+  "layout": { "tabletLandscape": "1280x800, sidebar 240px", "phone": "390x844, bottom navigation 5 voci" }
+}

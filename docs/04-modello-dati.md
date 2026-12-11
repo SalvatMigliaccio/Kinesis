@@ -1,20 +1,21 @@
 # 04 — Modello dati
 
-> Stato: bozza v0.4 — 26/11/2026. Novità della v0.3–0.4: più trattamenti (e più cicli) nella stessa seduta; solo gli stati Programmato e Svolto (disdette e assenze si eliminano); "da incassare" che comprende anche le sedute future.
-> Nomi di tabelle e colonne in inglese (`snake_case`), perché finiranno nel codice; descrizioni in italiano.
-> È un modello **logico**: tipi e indici definitivi si fissano nell'architettura e nello schema Drizzle.
+> Stato: bozza v0.6 — 11/12/2026. Novità v0.5: **piani di trattamento** (nell'interfaccia "**percorsi**") con righe e rate, **cartella clinica** con documenti cifrati, indice dei blob per il backup incrementale. Novità v0.6 dai [mockup](10-revisione-mockup.md): anagrafica estesa, tipo e stato della prestazione, documenti con più file, generazione delle sedute riga dopo riga.
+> Nomi di tabelle e colonne in inglese (`snake_case`), perché finiranno nel codice; tra parentesi il nome italiano dell'entità (es. `document` = **Documento**).
+> È un modello **logico**: tipi e indici definitivi si fissano nello schema Drizzle (`src/data/schema`). Lo schema scritto in M0 è ancora quello della v0.4 e va aggiornato (§3.15) prima del primo rilascio.
 
 ## 1. Convenzioni
 
 | Convenzione | Regola |
 |---|---|
-| Chiavi primarie | `id TEXT` con UUID v7 (ordinabili nel tempo, generabili ovunque, ⚠️ A-14). |
+| Chiavi primarie | `id TEXT` con UUID v7. |
 | Timestamp | `created_at` e `updated_at` (istante UTC in ISO 8601) su ogni tabella. |
-| Istanti | `*_at` = istante UTC (es. `start_at`). |
-| Date di calendario | `*_on` = data locale `AAAA-MM-GG` (es. `paid_on`). |
+| Istanti | `*_at` = istante UTC. |
+| Date di calendario | `*_on` = data locale `AAAA-MM-GG`. |
 | Importi | `*_cents INTEGER`, centesimi di euro, ≥ 0. |
-| Archiviazione | `archived_at` nullo = attivo. |
-| Enum | `TEXT` con vincolo `CHECK`; i valori si possono estendere con una migrazione. |
+| Archiviazione | `archived_at` / `deleted_at` nullo = attivo. |
+| Enum | `TEXT` con vincolo `CHECK`; i valori si estendono con una migrazione. |
+| Segreti | Le chiavi dei documenti stanno **solo** nel DB cifrato (SQLCipher), mai in chiaro su file o nei log. |
 
 ## 2. Diagramma ER
 
@@ -22,15 +23,21 @@
 erDiagram
     PATIENT ||--o{ APPOINTMENT : "ha"
     PATIENT ||--o{ PAYMENT : "versa"
-    PATIENT ||--o{ SESSION_SERIES : "segue"
+    PATIENT ||--o{ TREATMENT_PLAN : "segue"
+    PATIENT ||--o{ DOCUMENT : "cartella clinica"
+    TREATMENT_PLAN ||--|{ PLAN_LINE : "si compone di"
+    TREATMENT_PLAN ||--o{ PLAN_INSTALLMENT : "rate"
+    TREATMENT_PLAN ||--o{ PLAN_CHANGE : "storico"
+    TREATMENT_PLAN |o--o{ PAYMENT : "anticipi e rate"
+    TREATMENT_PLAN |o--o{ DOCUMENT : "collegati"
+    TREATMENT_TYPE ||--o{ PLAN_LINE : "prestazione"
+    TREATMENT_TYPE ||--o{ APPOINTMENT_ITEM : "prestazione"
     APPOINTMENT ||--|{ APPOINTMENT_ITEM : "contiene"
-    TREATMENT_TYPE ||--o{ APPOINTMENT_ITEM : "classifica"
-    TREATMENT_TYPE ||--o{ SESSION_SERIES : "proposto per"
-    SESSION_SERIES |o--o{ APPOINTMENT_ITEM : "conta"
-    SESSION_SERIES |o--o{ PAYMENT : "riceve anticipi"
-    SESSION_SERIES ||--o{ SERIES_COUNT_CHANGE : "storico di N"
+    PLAN_LINE |o--o{ APPOINTMENT_ITEM : "conta come seduta"
     PAYMENT ||--o{ PAYMENT_ALLOCATION : "si ripartisce in"
     APPOINTMENT_ITEM ||--o{ PAYMENT_ALLOCATION : "è coperta da"
+    DOCUMENT ||--|{ DOCUMENT_FILE : "pagine o foto"
+    DOCUMENT ||--o{ DOCUMENT_EVENT : "registro accessi"
 
     PATIENT {
         text id PK
@@ -39,19 +46,64 @@ erDiagram
         text phone_e164
         text email
         text tax_code
+        text birth_on
+        text address
+        text prescribing_doctor
+        text privacy_consent_on
         text admin_notes
         text search_key
-        text last_used_at
         text archived_at
     }
     TREATMENT_TYPE {
         text id PK
         text name
+        text kind
         int price_cents
         int usual_duration_min
         text color
-        int sort_order
+        int is_active
+        int plan_eligible
         text archived_at
+    }
+    TREATMENT_PLAN {
+        text id PK
+        text patient_id FK
+        text title
+        text start_on
+        int weekly_frequency
+        text payment_mode
+        int installment_count
+        text installment_cadence
+        text schedule_rule
+        text status
+        text closed_at
+        text notes
+    }
+    PLAN_LINE {
+        text id PK
+        text plan_id FK
+        text treatment_type_id FK
+        int sessions_count
+        int agreed_price_cents
+        int duration_min
+        int position
+    }
+    PLAN_INSTALLMENT {
+        text id PK
+        text plan_id FK
+        int number
+        text due_on
+        int amount_cents
+        text cancelled_at
+    }
+    PLAN_CHANGE {
+        text id PK
+        text plan_id FK
+        text plan_line_id FK
+        text field
+        text old_value
+        text new_value
+        text changed_at
     }
     APPOINTMENT {
         text id PK
@@ -61,38 +113,20 @@ erDiagram
         text status
         text notes
         text source
-        text status_changed_at
         text reminder_opened_at
     }
     APPOINTMENT_ITEM {
         text id PK
         text appointment_id FK
         text treatment_type_id FK
-        text series_id FK
+        text plan_line_id FK
         int due_cents
         int position
-    }
-    SESSION_SERIES {
-        text id PK
-        text patient_id FK
-        text treatment_type_id FK
-        int planned_count
-        text start_on
-        text status
-        text closed_at
-        text notes
-    }
-    SERIES_COUNT_CHANGE {
-        text id PK
-        text series_id FK
-        int old_count
-        int new_count
-        text changed_at
     }
     PAYMENT {
         text id PK
         text patient_id FK
-        text series_id FK
+        text plan_id FK
         int amount_cents
         text paid_on
         text method
@@ -105,15 +139,45 @@ erDiagram
         text appointment_item_id FK
         int amount_cents
     }
-    CALENDAR_CLOSURE {
+    DOCUMENT {
         text id PK
-        text start_on
-        text end_on
-        text label
+        text patient_id FK
+        text plan_id FK
+        text kind
+        text title
+        text document_on
+        int files_count
+        int total_size_bytes
+        text source
+        text notes
+        text deleted_at
     }
-    SETTING {
-        text key PK
-        text value
+    DOCUMENT_FILE {
+        text id PK
+        text document_id FK
+        int position
+        text mime_type
+        int size_bytes
+        int page_count
+        text vault_file
+        text content_key
+        text content_nonce
+        text content_sha256
+        text thumb_file
+        text thumb_nonce
+    }
+    DOCUMENT_EVENT {
+        text id PK
+        text document_id FK
+        text patient_id FK
+        text action
+        text at
+    }
+    BACKUP_BLOB {
+        text sha256 PK
+        text drive_file_id
+        int size_bytes
+        text uploaded_at
     }
     BACKUP_LOG {
         text id PK
@@ -122,183 +186,240 @@ erDiagram
         text destination
         text remote_file_id
         int schema_version
+        int documents_count
         int size_bytes
-        text key_generation
+        int key_generation
         text status
+    }
+    SETTING {
+        text key PK
+        text value
+    }
+    CALENDAR_CLOSURE {
+        text id PK
+        text start_on
+        text end_on
+        text label
     }
 ```
 
 ## 3. Entità
 
 ### 3.1 `patient` — Paziente
-| Campo | Tipo | Obbl. | Note |
-|---|---|---|---|
-| first_name, last_name | text | ✔ | Senza spazi iniziali e finali; non vuoti. |
-| phone_e164 | text | | Es. `+393401234567`. I numeri sono reali e servono per i promemoria WhatsApp (A-08). |
-| email | text | | |
-| tax_code | text | | Codice fiscale in maiuscolo; validazione non bloccante (A-10). **Non** esportato (il commercialista vuole solo nome e importo, D-10). |
-| admin_notes | text | | Massimo 1.000 caratteri; **nessuna informazione clinica**. |
-| search_key | text | ✔ | Calcolato: `lower(unaccent(last_name first_name phone tax_code))`, per la ricerca. |
-| last_used_at | text | | Per mettere in cima i "recenti". |
-| archived_at | text | | |
+Come la v0.4 — nome\*, cognome\*, telefono E.164, email, codice fiscale (non esportato), note **amministrative** (nessuna informazione clinica), `search_key`, `last_used_at`, `archived_at` — più i campi del tab *Dati anagrafici* del mockup:
 
-### 3.2 `treatment_type` — Trattamento (listino)
-Compilato dalla fisioterapista nella pagina Trattamenti (RF-IMP-04); all'inizio è vuoto.
-| Campo | Tipo | Obbl. | Note |
-|---|---|---|---|
-| name | text | ✔ | Unico tra i trattamenti attivi. |
-| price_cents | int | ✔ | Prezzo di listino (≥ 0), proposto nelle nuove sedute. |
-| usual_duration_min | int | ✔ | Durata proposta (multiplo di 5, tra 5 e 240). |
-| color | text | ✔ | Codice di una palette predefinita accessibile. |
-| sort_order | int | ✔ | |
-| archived_at | text | | |
+| Campo | Tipo | Note |
+|---|---|---|
+| birth_on | data | Data di nascita. |
+| address | text | Indirizzo (una riga libera). |
+| prescribing_doctor | text | Medico prescrittore (dato di un terzo, collegato alla salute: RNF-PRI-02). |
+| privacy_consent_on | data | Data in cui il paziente ha firmato il consenso / l'informativa; il modulo firmato si allega come documento di tipo `consent`. |
 
-### 3.3 `appointment` — Appuntamento / Seduta (l'evento nel calendario)
-| Campo | Tipo | Obbl. | Note |
-|---|---|---|---|
-| patient_id | fk | ✔ | |
-| start_at, end_at | istante | ✔ | `end_at > start_at`. **Sovrapposizioni ammesse** (D-03). |
-| status | enum | ✔ | `scheduled` (Programmato), `done` (Svolto). Disdette e assenze **non sono stati**: la seduta si elimina (D-05, D-20). |
-| notes | text | | Note brevi amministrative. |
-| source | enum | ✔ | `staff` (default); valori futuri `patient_booking`, `import` (A-14). |
-| status_changed_at | istante | | |
-| reminder_opened_at | istante | | Ultima apertura di WhatsApp per questo appuntamento (RF-PRO-03). |
+### 3.2 `treatment_type` — Prestazione (listino)
+Nome, `price_cents` (prezzo per appuntamento), `usual_duration_min`, colore, ordine, `archived_at`, più dal mockup:
 
-Indici: `(start_at)`, `(patient_id, start_at)`, `(status, start_at)`.
+| Campo | Tipo | Note |
+|---|---|---|
+| kind | enum | `visit` (Visita), `session` (Seduta), `check` (Controllo), `online` (Online). |
+| is_active | bool | Interruttore *Attiva*: una prestazione disattiva non si propone nei nuovi appuntamenti ma resta nello storico (diverso dall'archiviazione, che la toglie dal listino). |
+| plan_eligible | bool | "Proponibile in un percorso". |
 
-### 3.4 `appointment_item` — Trattamento nella seduta (riga)
-Una seduta contiene **uno o più trattamenti** (D-19: due cicli possono rientrare nello stesso appuntamento). Nel caso comune la riga è una sola.
-| Campo | Tipo | Obbl. | Note |
-|---|---|---|---|
-| appointment_id | fk | ✔ | Eliminazione in cascata con l'appuntamento (vedi §5.5 per i pagamenti). |
-| treatment_type_id | fk | ✔ | |
-| series_id | fk | | Ciclo in cui questa riga conta come seduta. Lo stesso ciclo non può comparire due volte nella stessa seduta. |
-| due_cents | int | ✔ | **Prezzo** di questo trattamento in questa seduta: proposto dal listino e modificabile nell'evento (≥ 0). |
-| position | int | ✔ | Ordine di visualizzazione; la prima riga decide il colore del blocco nel calendario. |
+Il conteggio "questo mese" della tabella Prestazioni si calcola dalle voci degli appuntamenti.
 
-Indici: `(appointment_id)`, `(series_id)`, unico `(appointment_id, series_id)` quando `series_id` non è nullo.
-**Prezzo della seduta** = Σ `due_cents` delle sue righe (calcolato, §4).
-
-### 3.5 `session_series` — Ciclo di sedute
+### 3.3 `treatment_plan` — PianoTrattamento
 | Campo | Tipo | Obbl. | Note |
 |---|---|---|---|
 | patient_id | fk | ✔ | |
-| treatment_type_id | fk | ✔ | Trattamento proposto per le righe del ciclo. |
-| planned_count | int | ✔ | **N sedute previste**, ≥ 1. Si può sempre aumentare; ridurre solo fino a svolte + prenotate. |
+| title | text | ✔ | Es. "Riabilitazione spalla dx". Dato sanitario: non compare in export, notifiche o WhatsApp. |
 | start_on | data | ✔ | |
-| status | enum | ✔ | `active` (attivo), `completed` (concluso), `interrupted` (interrotto). |
+| weekly_frequency | int | ✔ | Sedute a settimana, da 1 a 7. |
+| payment_mode | enum | ✔ | `per_session` (a seduta), `upfront` (anticipato), `installments` (a rate). Modificabile solo senza pagamenti (A-37). |
+| installment_count | int | | Solo per `installments`: numero di rate, ≥ 2. |
+| installment_cadence | text | | Solo per `installments`: `monthly` oppure `weeks:N`. |
+| schedule_rule | JSON | | Ultimo schema usato per generare le sedute: `{"slots":[{"weekday":1,"time":"18:00"},{"weekday":4,"time":"18:00"}]}`. Serve per "Genera le successive" (RF-PIA-02 CA4). |
+| status | enum | ✔ | `active`, `completed`, `interrupted`. |
 | closed_at | istante | | |
 | notes | text | | |
 
-Un paziente può avere più cicli attivi contemporaneamente (D-19). `series_count_change` conserva lo storico delle modifiche di N (Should). Il ciclo non contiene regole di orario (D-16).
+### 3.4 `plan_line` — RigaPiano
+| Campo | Tipo | Obbl. | Note |
+|---|---|---|---|
+| plan_id | fk | ✔ | Eliminazione in cascata solo se la riga non ha sedute né pagamenti (controllo nel caso d'uso). |
+| treatment_type_id | fk | ✔ | Prestazione. Unica per piano: indice unico `(plan_id, treatment_type_id)`. |
+| sessions_count | int | ✔ | Numero di sedute previste, ≥ 1. Si può sempre aumentare; si riduce solo fino a svolte + prenotate. |
+| agreed_price_cents | int | ✔ | **Prezzo concordato per seduta** (⚠️ A-34), salvato nella riga: non segue il listino. |
+| duration_min | int | ✔ | Durata della seduta per questa prestazione (proposta dal listino). |
+| position | int | ✔ | Ordine di visualizzazione. |
 
-### 3.6 `payment` — Pagamento / Incasso
+**Totale della riga** = `sessions_count × agreed_price_cents` (calcolato).
+
+### 3.5 `plan_installment` — RataPiano *(entità aggiunta: serve per la modalità a rate)*
+| Campo | Tipo | Obbl. | Note |
+|---|---|---|---|
+| plan_id | fk | ✔ | |
+| number | int | ✔ | 1, 2, … (unico per piano). |
+| due_on | data | ✔ | Scadenza. |
+| amount_cents | int | ✔ | > 0. La somma delle rate non annullate = totale del piano (vincolo controllato dal caso d'uso a ogni modifica del piano). |
+| cancelled_at | istante | | Rata annullata (piano interrotto o ricalcolato, RF-PIA-07 CA4 e RF-PIA-08). |
+
+Lo **stato** della rata (*pagata*, *parziale*, *da pagare*, *scaduta*) non si salva: si calcola (§4).
+
+### 3.6 `plan_change` — Storico del piano (Should)
+Una riga per ogni modifica: `field` (`sessions_count`, `agreed_price_cents`, `payment_mode`, `status`, `line_added`), valore precedente e nuovo (testo), `plan_line_id` se la modifica riguarda una riga. Sostituisce `series_count_change`.
+
+### 3.7 `appointment` — Appuntamento / Seduta
+Invariata: paziente, `start_at`, `end_at`, `status` (`scheduled` / `done`; disdette e assenze si eliminano), note, `source` (`staff`, `plan`: generato da un piano, `import`), `reminder_opened_at`. Sovrapposizioni ammesse.
+
+### 3.8 `appointment_item` — Voce della seduta
+| Campo | Tipo | Obbl. | Note |
+|---|---|---|---|
+| appointment_id | fk | ✔ | Cascata con l'appuntamento. |
+| treatment_type_id | fk | ✔ | |
+| plan_line_id | fk | | **Riga del piano** in cui questa voce conta come seduta (prima `series_id`). La stessa riga non compare due volte nella stessa seduta: indice unico `(appointment_id, plan_line_id)`. |
+| due_cents | int | ✔ | Prezzo della voce. Per le voci di un piano è copiato dal **prezzo concordato** della riga al momento della creazione; modificabile (RF-PAG-07). |
+| position | int | ✔ | |
+
+Vincolo: la voce e la riga del piano appartengono allo **stesso paziente** e alla **stessa prestazione** (controllo nel caso d'uso).
+
+### 3.9 `payment` — Pagamento / Incasso
+Come la v0.4, con `plan_id` al posto di `series_id`: valorizzato per **anticipi e rate** di un piano (RF-PAG-05). `method`: `cash` (Contanti), `card` (Carta / POS), `bank_transfer` (Bonifico, C-02); `kind`: `payment` / `refund`.
+
+### 3.10 `payment_allocation` — Ripartizione
+Come la v0.4. Se `payment.plan_id` è valorizzato, la voce coperta deve appartenere a una riga **di quel piano**.
+
+### 3.11 `document` — Documento (cartella clinica)
+Un documento è un'unità della cartella con **uno o più file** (es. "RMN – immagini · 12 foto", dal mockup).
 | Campo | Tipo | Obbl. | Note |
 |---|---|---|---|
 | patient_id | fk | ✔ | |
-| series_id | fk | | Valorizzato per un **anticipo del ciclo** (RF-PAG-05). |
-| amount_cents | int | ✔ | > 0. |
-| paid_on | data | ✔ | Data di incasso: base dei resoconti e dell'export. |
-| method | enum | ✔ | `cash` (Contanti), `card` (Carta); estendibile. |
-| kind | enum | ✔ | `payment` (default) oppure `refund` (rimborso di un credito, Could), che vale come importo negativo. |
-| notes | text | | |
+| plan_id | fk | | Collegamento facoltativo a un percorso. |
+| kind | enum | ✔ | `report` (Referto), `image` (Immagine), `prescription` (Prescrizione), `consent` (Consenso). Confermato dal mockup. |
+| title | text | ✔ | Massimo 120 caratteri; proposto dal nome del file. |
+| document_on | data | ✔ | Data del documento (non di inserimento). |
+| files_count, total_size_bytes | int | ✔ | Calcolati dai file, salvati per l'elenco ("12 foto", "1,2 MB"). |
+| source | enum | ✔ | `file`, `camera`. |
+| notes | text | | Massimo 500 caratteri. |
+| deleted_at | istante | | Documento nel **cestino** (RF-DOC-06); dopo 30 giorni file e righe vengono eliminati. |
 
-Il pagamento **non** ha uno stato "pagato / da incassare" (A-04): ogni riga è denaro incassato.
+Indici: `(patient_id, document_on)`, `(patient_id, kind)`, `(plan_id)`, `(deleted_at)`.
 
-### 3.7 `payment_allocation` — Ripartizione
-Collega un pagamento alle **righe** delle sedute che copre.
-- `amount_cents` > 0.
-- Σ ripartizioni di un pagamento ≤ `payment.amount_cents`.
-- Σ ripartizioni di una riga ≤ `appointment_item.due_cents`.
-- Pagamento e riga appartengono allo stesso paziente. Se `payment.series_id` è valorizzato, la riga deve appartenere **a quel ciclo**: l'anticipo di un ciclo copre solo i trattamenti di quel ciclo, anche quando la seduta ne contiene altri.
-- Indici: `(payment_id)`, `(appointment_item_id)`.
+### 3.11b `document_file` — File di un documento
+| Campo | Tipo | Obbl. | Note |
+|---|---|---|---|
+| document_id | fk | ✔ | Cascata con il documento. |
+| position | int | ✔ | Ordine delle pagine o delle foto. |
+| mime_type | enum | ✔ | `application/pdf`, `image/jpeg`, `image/png`. |
+| size_bytes | int | ✔ | Dimensione in chiaro. |
+| page_count | int | | Per i PDF. |
+| vault_file | text | ✔ | Nome casuale del file cifrato in `vault/` (es. `8f3c…e1.bin`); non rivela nulla. |
+| content_key | text | ✔ | **Chiave AES-256 del file** (32 byte in esadecimale), casuale per ogni file. Protetta solo dal DB cifrato. |
+| content_nonce | text | ✔ | Nonce GCM. |
+| content_sha256 | text | ✔ | Hash del **file cifrato**: identifica il blob nel backup incrementale e ne verifica l'integrità. |
+| thumb_file, thumb_nonce | text | | Miniatura cifrata con la stessa chiave e un nonce diverso (per il primo file basta quella del documento). |
 
-### 3.8 `calendar_closure` — Giorni di chiusura (Could)
-Promemoria visivo: `start_on`, `end_on`, `label`. Non vincola niente.
+Indici: `(document_id, position)`, unico `(vault_file)`.
 
-### 3.9 `setting` — Impostazioni (chiave → valore JSON)
-`grid_minutes`, `visible_hours`, `visible_weekdays`, `calendar_last_view`, `lock_timeout_min` (default 5, confermato), `biometric_enabled`, `access_code_kind` (`pin` / `password`), `whatsapp_template`, `reminder_notification_time` (es. `18:00`, RF-PRO-04), `last_payment_method`, `backup_frequency` (`weekly` / `monthly`), `backup_keep_count`, `backup_drive_folder_id`, `backup_last_success_at`, `backup_snooze_until`.
-I **segreti non stanno qui** ma in secure storage: chiave del DB, verificatore del codice, chiave del backup e token Google (ADR-05, ADR-11).
+### 3.12 `document_event` — Registro degli accessi (Could)
+`document_id` (che diventa nullo se il documento viene eliminato definitivamente), `patient_id`, `action` (`added`, `opened`, `shared`, `exported`, `deleted`, `restored`, `purged`), `at`. Non contiene né il contenuto né il titolo del documento.
 
-### 3.10 `backup_log` — Storico dei backup
-`kind` (`auto`, `manual`, `pre_migration`, `pre_restore`), `destination` (`drive`, `file`, `local`), `remote_file_id`, versione dello schema, dimensione, `key_generation` (aumenta a ogni cambio del codice) ed esito.
+### 3.13 `backup_blob` — Documenti già caricati su Drive
+Indice locale dei file cifrati presenti in `Kinesis Backup/allegati`: `sha256` (chiave), `drive_file_id`, dimensione, data di caricamento. Serve al backup incrementale (RNF-BAK-13). Non va nel backup: se si perde, si ricostruisce elencando la cartella su Drive.
 
-### 3.11 Modifiche rispetto alle versioni precedenti
-- **v0.2**: rimossi `working_hours`, `series_rule` e `calendar_exception` (D-01, D-16).
-- **v0.3**: trattamento, ciclo e prezzo spostati da `appointment` ad `appointment_item`, con le ripartizioni sulle righe (D-19); rimosso lo stato `cancelled` e il campo `due_cents_before_status_change` (D-05).
-- **v0.4**: rimosso lo stato `no_show` (D-20); rimossa l'impostazione `export_include_date` (D-22).
+### 3.14 `setting`, `backup_log`, `calendar_closure`
+Come la v0.4. In `backup_log` si aggiunge `documents_count`. Nuove chiavi di `setting`: `document_trash_days` (default 30), `installment_reminder_template` (Should).
+
+### 3.15 Modifiche rispetto alla v0.4 (da riportare nello schema Drizzle)
+| v0.4 | v0.5 |
+|---|---|
+| `session_series` (ciclo: una prestazione, N sedute) | `treatment_plan` + `plan_line` (più prestazioni, ognuna con N sedute e prezzo concordato) |
+| `series_count_change` | `plan_change` |
+| `appointment_item.series_id` | `appointment_item.plan_line_id` |
+| `payment.series_id` | `payment.plan_id` |
+| — | `plan_installment`, `document`, `document_file`, `document_event`, `backup_blob` |
+| `patient` | + `birth_on`, `address`, `prescribing_doctor`, `privacy_consent_on` (v0.6) |
+| `treatment_type` | + `kind`, `is_active`, `plan_eligible` (v0.6) |
+| `payment.method` | + `bank_transfer` (v0.7, C-02) |
+| `setting` | + `practice_type` (tipo di studio), `person_term` (`patients` / `clients` / `assisted`) (v0.7, C-05) |
+| `appointment.source`: `staff`, `import` | + `plan` |
+
+La migrazione `0000_init` non è ancora rilasciata (`drizzle/released.json` è vuoto): si può rigenerare invece di aggiungere una migrazione.
 
 ## 4. Valori calcolati (mai salvati)
 
 | Valore | Formula |
 |---|---|
-| **Prezzo della seduta** `due(a)` | Σ `due_cents` delle righe di *a* |
-| `allocated(i)` | Σ ripartizioni della riga *i* |
-| `residual(i)` | `due_cents(i) − allocated(i)`; per la seduta: Σ dei residui delle righe |
-| Stato di pagamento della seduta | `due = 0` → **Nulla da pagare**; residuo 0 → **Pagata**; parzialmente coperta → **Parziale**; altrimenti **Non pagata** |
-| `unallocated(p)` | `amount_cents(p) − Σ ripartizioni del pagamento p` |
-| **Anticipo disponibile del ciclo** *s* | Σ `unallocated(p)` dei pagamenti con `series_id = s` (cicli `active`) |
-| **Credito** del paziente | Σ `unallocated(p)` dei pagamenti senza ciclo o legati a cicli chiusi − Σ rimborsi |
-| **Totale versato** | Σ pagamenti `payment` − Σ rimborsi |
-| **Da incassare** | Σ dei residui di **tutte** le sedute in calendario: svolte e **prenotate future** (D-04b). Mostrato con il dettaglio "già svolte" / "future". |
-| **Visite** in un periodo | Numero di **appuntamenti** `done` con `start_at` nel periodo. Una seduta con due trattamenti conta **una visita** (confermato D-21). |
-| **Incassato** in un periodo | Σ `amount_cents` (con i rimborsi negativi) con `paid_on` nel periodo |
-| Ciclo: **svolte** | Righe del ciclo in sedute `done` |
-| Ciclo: **prenotate** | Righe del ciclo in sedute `scheduled` |
-| Ciclo: **da prenotare** | `max(0, planned_count − svolte − prenotate)` |
-| Ciclo: **numero della seduta** | Posizione per `start_at` tra le righe del ciclo |
-| Ciclo: **totale previsto** | Σ `due_cents` delle righe del ciclo + `da prenotare × price_cents` del trattamento |
+| Prezzo della seduta `due(a)` | Σ `due_cents` delle voci |
+| `residual(i)` | `due_cents(i) − Σ ripartizioni della voce` |
+| **Totale del piano** | Σ righe `sessions_count × agreed_price_cents` |
+| **Pagato sul piano** | Σ pagamenti con `plan_id` del piano (− rimborsi) **+** Σ ripartizioni di pagamenti senza piano sulle voci del piano (pagamenti "a seduta") |
+| **Disponibile sul piano** | Σ `unallocated(p)` dei pagamenti con `plan_id` del piano |
+| **Avanzamento sedute** | voci del piano in sedute `done` / Σ `sessions_count` |
+| **Avanzamento importo** | pagato sul piano / totale del piano |
+| Riga: svolte · prenotate · da prenotare | voci della riga in sedute `done` · in sedute `scheduled` · `max(0, sessions_count − svolte − prenotate)` |
+| Numero della seduta | Posizione per `start_at` tra le voci della riga |
+| **Copertura delle rate** | Si scorrono le rate non annullate per `due_on` e si coprono con il **pagato sul piano**: *pagata* se coperta del tutto, *parziale* se in parte, altrimenti *scaduta* se `due_on` < oggi, oppure *da pagare* |
+| **Da incassare** (paziente) | (a) Σ `residual` delle voci **senza piano** o di piani **a seduta**, comprese le sedute future (D-04b); (b) per i piani **anticipati**: totale del piano − pagato sul piano (scaduto dalla data di inizio); (c) per i piani **a rate**: Σ rate non coperte, divise in **scadute** e **future**. Le voci dei piani (b) e (c) non si contano una per una, per non contarle due volte. |
+| Visite in un periodo | Appuntamenti `done` con `start_at` nel periodo (una seduta con più voci = una visita, D-21) |
+| Incassato in un periodo | Σ pagamenti con `paid_on` nel periodo |
+| **Trimestre** di una data | T1 = mesi 1–3, T2 = 4–6, T3 = 7–9, T4 = 10–12, sui confini **locali** Europe/Rome |
 
 ## 5. Regole di business
 
 ### 5.1 Incassato e da incassare
-- **Incassato (criterio di cassa)**: Σ dei pagamenti con `paid_on` nel periodo. È la base dei resoconti e dell'export al commercialista (decisione nostra; D-11 non rilevante per l'utente).
-- **Da incassare**: comprende le sedute future già in calendario (D-04b). Cancellare una seduta futura dal calendario riduce quindi il "da incassare".
-- Esempio: un anticipo di 400 € versato il 28/11 per un ciclo di sedute di dicembre e gennaio vale come incassato **a novembre**; le visite contano nei mesi in cui vengono svolte.
-- L'uso di un anticipo o di un credito **non** è un nuovo incasso.
+- **Incassato (criterio di cassa)**: Σ pagamenti con `paid_on` nel periodo, compresi anticipi e rate. È la base dei resoconti (settimana, mese, **trimestre**, anno) e dell'export.
+- **Da incassare**: vedi §4. Eliminare una seduta futura di un piano **a seduta** riduce il da incassare; eliminarla da un piano **anticipato** o **a rate** non lo cambia (conta il totale concordato), ma la quota torna disponibile sul piano.
+- L'uso di un importo disponibile sul piano o di un credito **non** è un nuovo incasso.
 
 ### 5.2 Sovrapposizioni
-**Ammesse** (D-03). Nessun controllo nel livello dati; l'interfaccia calcola le colonne per affiancare i blocchi che si sovrappongono nello stesso giorno.
+Ammesse (D-03); vale anche per le sedute generate dai piani.
 
 ### 5.3 Stati
-| Transizione | Effetto |
-|---|---|
-| `scheduled` → `done` | Nessun effetto sui prezzi. |
-| `done` → `scheduled` | Correzione: nessun effetto sui prezzi. |
-| Disdetta o assenza | Non è uno stato: la seduta **si elimina** (§5.5), e quindi conta una visita in meno. |
+`scheduled` ↔ `done`; disdetta e assenza = eliminazione (§5.6).
 
-### 5.4 Ripartizione automatica
-1. **Anticipo del ciclo**: copre le righe del ciclo con residuo > 0, **in ordine di data** (comprese le future), quando si registra l'anticipo e ogni volta che una nuova riga viene associata al ciclo.
-2. **"Segna pagato"** su una seduta: copre il residuo di tutte le sue righe (prima quelle senza anticipo).
-3. **Pagamento libero**: parte dalle righe più vecchie con residuo > 0; l'utente può includere sedute future; il resto diventa credito.
-4. **Credito**: viene proposto, non applicato in automatico.
+### 5.4 Ripartizione dei pagamenti di un piano (`reconcilePlan`)
+Dopo ogni modifica che tocca un piano (nuova seduta, eliminazione, cambio prezzo, nuovo pagamento, modifica delle righe) il caso d'uso esegue `reconcilePlan(planId)`, che è **idempotente** (ADR-14):
+1. prende le voci del piano con residuo, in ordine di `start_at` (comprese le future);
+2. le copre con l'importo **disponibile** dei pagamenti del piano, in ordine di `paid_on`;
+3. applica la differenza rispetto alle ripartizioni esistenti.
+I pagamenti **senza piano** ("Segna pagato" su una seduta a seduta) restano ripartizioni esplicite e non vengono toccati.
 
-### 5.5 Eliminazione e riduzioni di prezzo
+### 5.5 Generazione delle sedute di un piano (`generatePlanSessions`, funzione pura)
+Input: piano con righe, data di partenza, slot settimanali (`weekday` + orario, tanti quanti `weekly_frequency`), numero massimo di sedute da generare (tutte o le prossime k).
+1. Per ogni riga si calcola quante sedute restano da prenotare.
+2. Si scorrono i giorni dalla data di partenza; per ogni giorno che corrisponde a uno slot si crea un appuntamento con **una sola voce**: la **prima riga, in ordine di `position`, che ha ancora sedute da prenotare** (A-36 rivista con il mockup), con `due_cents` = prezzo concordato e durata = `duration_min` della riga.
+3. Ci si ferma quando nessuna riga ha più sedute da prenotare, o quando si arriva al limite k.
+3b. **Fine prevista** (mostrata nel modulo): data dell'ultimo appuntamento così calcolato; in prima approssimazione `start_on` + ⌈totale appuntamenti ÷ `weekly_frequency`⌉ settimane.
+4. Il risultato è un'**anteprima**; l'utente può spostare o togliere singole date prima della transazione unica di salvataggio.
+5. Gli istanti si calcolano in ora locale Europe/Rome: una seduta alle 18:00 resta alle 18:00 anche dopo il cambio dell'ora legale.
+
+### 5.6 Eliminazione e riduzioni
 | Caso | Effetto |
 |---|---|
-| Eliminazione di una seduta (disdetta, assenza o errore) | Righe e ripartizioni vengono eliminate; le quote pagate tornano all'**anticipo del ciclo** (se il pagamento è legato a un ciclo) o al **credito** del paziente. Nessun incasso viene perso. Il ciclo ha una prenotata in meno. Si chiede conferma solo se la seduta aveva pagamenti. |
-| Prezzo di una riga ridotto sotto l'importo già pagato | Le ripartizioni in eccesso vengono ridotte (dalla più recente); la differenza torna all'anticipo o al credito, con un avviso. |
-| Paziente | Eliminazione fisica solo senza storico; altrimenti archiviazione. |
-| Trattamento | Eliminazione solo se mai usato; altrimenti archiviazione. |
-| Ciclo | Eliminazione solo senza righe né pagamenti; altrimenti chiusura o interruzione. |
-| Pagamento | Sempre, con conferma; le ripartizioni vengono eliminate in cascata. |
+| Eliminazione di una seduta | Voci e ripartizioni eliminate; le quote dei pagamenti di un piano tornano disponibili sul piano, quelle dei pagamenti senza piano diventano credito del paziente; poi `reconcilePlan`. |
+| Prezzo di una voce o della riga ridotto sotto il pagato | Ripartizioni in eccesso ridotte; quota disponibile sul piano o credito. |
+| Riduzione di `sessions_count` | Consentita solo fino a svolte + prenotate. |
+| Cambio del totale di un piano a rate | Proposta di ricalcolare le rate non coperte (RF-PIA-07 CA4); le rate già coperte non cambiano. |
+| Piano interrotto | Rate future annullate (`cancelled_at`); importo disponibile → credito, se l'utente lo sceglie (⚠️ A-39). |
+| Paziente | Eliminazione fisica solo senza storico (niente appuntamenti, pagamenti, piani né **documenti**); altrimenti archiviazione. |
+| Documento | `deleted_at` (cestino) → dopo 30 giorni eliminazione definitiva di tutti i suoi file cifrati, delle miniature e delle righe; evento `purged`. |
+| File di un documento | Si può togliere un file da un documento con più file; l'ultimo file non si toglie (si elimina il documento). |
 
-### 5.6 Cicli
-- Aumentare N è sempre ammesso, anche su un ciclo `completed`, che torna `active`. Ridurlo è ammesso solo fino a svolte + prenotate.
-- Associare una riga oltre N fa proporre l'aumento di N (non è bloccato).
-- Due cicli possono contare la stessa seduta, tramite due righe distinte (D-19).
-- Alla chiusura o all'interruzione l'anticipo disponibile diventa credito.
+### 5.7 Ciclo di vita di un file della cartella clinica
+1. **Acquisizione**: i byte (dal selettore o dalla fotocamera) si leggono in memoria; le immagini si ridimensionano e si ripuliscono dai metadati.
+2. **Cifratura**: chiave casuale da 32 byte e nonce casuale; AES-256-GCM; si calcola `content_sha256` sul file cifrato.
+3. **Scrittura**: ogni file va prima in `vault/tmp/` e poi viene rinominato in `vault/<nome casuale>.bin`; le righe `document` e `document_file` si inseriscono dopo, in un'unica transazione. Se l'inserimento fallisce, i file vengono cancellati.
+4. **Pulizia all'avvio**: i file di `vault/` che nessuna riga cita (orfani) vengono cancellati; le righe il cui file manca vengono segnalate come "documento danneggiato", da recuperare dal backup.
+5. **Visualizzazione**: decifratura in memoria, o in un file temporaneo nella cache privata, cancellato alla chiusura e al blocco.
 
-### 5.7 Date e fuso orario
-Gli istanti si salvano in UTC e si calcolano con il fuso Europe/Rome; la settimana va da lunedì a domenica. I resoconti settimanali e mensili e la lista "Promemoria di domani" usano i confini locali.
+### 5.8 Date, trimestri e fuso orario
+Istanti in UTC, calcolati con Europe/Rome; settimana da lunedì a domenica; **trimestri dell'anno solare** (§4) con confini locali, usati da resoconti, filtri ed export.
 
 ## 6. Predisposizione per evoluzioni future (non MVP)
 
 | Evoluzione | Cosa la rende possibile già oggi |
 |---|---|
-| Sincronizzazione o più dispositivi | UUID v7 e `updated_at` ovunque. |
-| Pacchetti a prezzo forfettario | Possibili come `session_series.package_price_cents`, sopra l'anticipo del ciclo. |
-| Note cliniche | Tabella separata, eventualmente con cifratura aggiuntiva. |
+| Note cliniche testuali / diario | Tabella separata `clinical_note` collegata a paziente e piano; stesse regole di privacy della cartella. |
+| Tipi di documento personalizzati | `kind` è un enum estendibile; servirebbe una tabella di tipi. |
+| Firma del consenso sul tablet | Documento di tipo `consent` generato dall'app (PDF con firma), salvato come gli altri. |
+| Sincronizzazione o più dispositivi | UUID v7, `updated_at`; documenti identificati dall'hash. |
 | Ricevute e fatture | Entità `fiscal_document` collegata a `payment`. |
-| Altri metodi di pagamento | Nuovo valore dell'enum `method`. |
-| Prenotazione da parte dei pazienti | **Esclusa** (l'app è solo per la fisioterapista); restano solo UUID e `source`, che non costano nulla. |

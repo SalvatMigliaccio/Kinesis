@@ -1,6 +1,6 @@
 # 05 — User story e flussi
 
-> Stato: bozza v0.4 — 26/11/2026 · Formato: *Come fisioterapista, voglio … così che …*. Ogni story rimanda ai requisiti di [02](02-requisiti-funzionali.md).
+> Stato: bozza v0.7 — 11/12/2026 (navigazione e Home dai mockup; app per singoli professionisti) · Formato: *Come fisioterapista, voglio … così che …*. Ogni story rimanda ai requisiti di [02](02-requisiti-funzionali.md).
 
 ## 1. User story
 
@@ -14,36 +14,44 @@
 | US-06 | Voglio vedere giorno, settimana e mese in orizzontale sul tablet, così da capire subito com'è organizzata l'agenda. | RF-CAL-01…04 | Must |
 | US-07 | Voglio spostare un appuntamento trascinandolo, così da riorganizzare l'agenda in un attimo. | RF-CAL-09, RF-CAL-10 | Must |
 | US-08 | Voglio poter mettere due pazienti nello stesso orario e vederli affiancati, perché a volte uno fa un trattamento che non richiede la mia presenza. | RF-CAL-06 | Must |
-| US-09 | Voglio creare un ciclo di N sedute per un paziente e vedere quante ne ha fatte, quante sono prenotate e quante deve ancora prenotare, così da non perdere il conto. | RF-CIC-01…03 | Must |
-| US-10 | Voglio aggiungere una, due o più sedute a un ciclo quando serve, così da adattarmi all'andamento del paziente. | RF-CIC-04 | Must |
+| US-09 | Voglio creare un piano di trattamento con una o più prestazioni, ognuna con il suo numero di sedute e il prezzo concordato, così da avere chiaro il programma e il costo totale. | RF-PIA-01 | Must |
+| US-10 | Voglio aggiungere una, due o più sedute a una riga del piano quando serve, così da adattarmi all'andamento del paziente. | RF-PIA-05 | Must |
 | US-11 | Voglio segnare una seduta come svolta, ed eliminare dal calendario quelle disdette o saltate, così che agenda e conteggio delle visite siano corretti. | RF-CAL-11, RF-CAL-15 | Must |
 | US-12 | Voglio segnare pagata una seduta con un tocco, indicando contanti o carta, così da registrare l'incasso a fine seduta. | RF-PAG-01…02 | Must |
-| US-13 | Voglio registrare un pagamento anticipato su un ciclo e vedere le sedute coperte man mano, così da gestire chi paga tutto all'inizio. | RF-PAG-05 | Must |
+| US-13 | Voglio scegliere se un piano si paga a seduta, in anticipo o a rate, e registrare anticipi e rate sul piano, così da gestire ogni accordo con il paziente. | RF-PIA-06, RF-PIA-07, RF-PAG-05 | Must |
 | US-14 | Voglio un resoconto settimanale e uno mensile con il numero di visite e il totale incassato, anche paziente per paziente, così da tenere sotto controllo l'attività. | RF-REP-01…02 | Must |
-| US-15 | Voglio il resoconto di un singolo paziente (visite, versato, da incassare, cicli), così da potergli rispondere con sicurezza. | RF-REP-03, RF-SCH-01 | Must |
+| US-15 | Voglio il resoconto di un singolo paziente (visite, versato, da incassare, piani), così da potergli rispondere con sicurezza. | RF-REP-03, RF-SCH-01 | Must |
 | US-16 | Voglio l'elenco di chi deve ancora pagare, così da sollecitare i pagamenti. | RF-REP-04 | Must |
-| US-17 | Voglio esportare un file Excel con i pagamenti del mese (nome del paziente e importo) da mandare al commercialista, così da non doverlo compilare a mano. | RF-REP-06 | Must |
+| US-17 | Voglio esportare gli incassi del mese, del trimestre o dell'anno in Excel, CSV o PDF (nome del paziente e importo) da mandare al commercialista, così da non doverlo compilare a mano. | RF-REP-06 | Must |
 | US-18 | Voglio mandare il giorno prima un promemoria WhatsApp già scritto a ogni paziente di domani, così da ridurre le assenze senza invii automatici. | RF-PRO-01…04 | Must |
 | US-19 | Voglio che l'app faccia da sola il backup su Google Drive ogni settimana (o mese), così da non perdere i dati se il tablet si rompe. | RF-BAK-01…02, RF-BAK-05 | Must |
 | US-20 | Voglio ripristinare tutto da Drive su un tablet nuovo, così da continuare a lavorare senza perdere lo storico. | RF-BAK-04 | Must |
 | US-21 | Voglio fare screenshot dell'agenda, così da condividerla quando serve. | RF-ACC-03 CA4 | Must |
 | US-22 | Voglio archiviare i pazienti che non vengono più, così che non intralcino la ricerca senza perdere lo storico. | RF-PAZ-03 | Must |
-| US-23 | Voglio mettere due trattamenti (di due cicli diversi) nello stesso appuntamento, così che la seduta conti in entrambi i cicli. | RF-CAL-17 | Must |
-| US-24 | Voglio vedere quanto mi devono, comprese le sedute già prenotate, così da sapere cosa incasserò. | RF-REP-04, RF-SCH-01 | Must |
+| US-23 | Voglio mettere due prestazioni (di due piani o due righe diverse) nello stesso appuntamento, così che la seduta conti in entrambe. | RF-CAL-17 | Must |
+| US-24 | Voglio vedere quanto mi devono, comprese le sedute già prenotate e le rate scadute, così da sapere cosa incasserò. | RF-REP-04, RF-SCH-01 | Must |
+| US-25 | Voglio che il piano generi da solo gli appuntamenti nei giorni e negli orari scelti, così da non inserirli uno per uno. | RF-PIA-02 | Must |
+| US-26 | Voglio vedere l'avanzamento del piano (sedute svolte e importo pagato rispetto al totale), così da sapere a che punto è il paziente. | RF-PIA-04 | Must |
+| US-27 | Voglio fotografare un referto o una prescrizione con il tablet e salvarlo nella cartella del paziente, così da non perdere i documenti cartacei. | RF-DOC-02, RF-DOC-03 | Must |
+| US-28 | Voglio allegare PDF e immagini ricevuti dal paziente (via WhatsApp o email) alla sua cartella, così da avere tutto in un posto. | RF-DOC-01 | Must |
+| US-29 | Voglio aprire i documenti di un paziente durante la seduta, senza che altri pazienti possano vederli o che restino copie nella galleria. | RF-DOC-04, RF-DOC-05, RNF-SEC-13/14 | Must |
+| US-30 | Voglio i resoconti e l'export anche per trimestre (T1–T4), così da avere i dati pronti per le scadenze trimestrali. | RF-REP-10, RF-REP-06 | Must |
+| US-31 | Voglio che anche i documenti siano nel backup cifrato, così da non perderli se il tablet si rompe. | RF-BAK-02 CA3b, RNF-BAK-13 | Must |
 
 ## 2. Mappa di navigazione
 
-Layout per tablet in orizzontale: **barra laterale** a sinistra, **contenuto** al centro, **pannello di dettaglio** a destra. Su smartphone, barra di navigazione in basso e dettaglio a schermo intero.
+Layout per tablet in orizzontale (mockup): **menu laterale** da 240 px con il pulsante principale "Nuovo appuntamento", le voci **Home, Calendario, Pazienti, Prestazioni, Report incassi** e, in basso, lo stato del backup; **contenuto** al centro, **pannello di dettaglio** a destra. Su smartphone, barra in basso con le stesse 5 voci e il pulsante "+". Le Impostazioni sono raggiungibili dal menu (A-49).
 
 ```mermaid
 flowchart LR
-    Lock[Sblocco: biometria / PIN / password] --> Cal
+    Lock[Sblocco: biometria / PIN / password] --> Home
 
-    subgraph Nav[Barra di navigazione]
+    subgraph Nav[Menu laterale o barra in basso]
+        Home[Home]
         Cal[Calendario]
         Paz[Pazienti]
         Res[Resoconti]
-        Tratt[Trattamenti]
+        Tratt[Prestazioni]
         Imp[Impostazioni]
     end
 
@@ -51,32 +59,43 @@ flowchart LR
     Cal --> CalS[Vista settimana]
     Cal --> CalM[Vista mese]
     CalG & CalS --> DetApp[Dettaglio appuntamento]
-    CalG & CalS & CalM --> NewApp[Nuovo appuntamento: paziente, durata, prezzo, ciclo]
+    CalG & CalS & CalM --> NewApp[Nuovo appuntamento: paziente, durata, prezzo, riga di piano]
     CalM --> CalG
     NewApp --> NewPazQuick[Nuovo paziente rapido]
-    NewApp --> NewCiclo
+    NewApp --> NewPiano
     DetApp --> Pag[Pagamento]
     DetApp --> WA([WhatsApp esterno])
     DetApp --> Scheda
-    DetApp --> Ciclo[Dettaglio ciclo]
+    DetApp --> Piano[Dettaglio percorso]
 
     Paz --> Scheda[Scheda / resoconto paziente]
     Paz --> NewPaz[Nuovo / modifica paziente]
     Scheda --> NewApp
-    Scheda --> NewCiclo[Nuovo ciclo]
-    Scheda --> Ciclo
-    Ciclo --> Anticipo[Registra anticipo]
-    Ciclo --> PiuSedute[Aumenta sedute]
+    Scheda --> NewPiano[Nuovo percorso: righe, appuntamenti a settimana, pagamento]
+    Scheda --> Piano
+    Scheda --> Cartella[Cartella clinica]
+    NewPiano --> Genera[Genera appuntamenti + anteprima]
+    Piano --> Genera
+    Piano --> PagPiano[Registra anticipo o rata]
+    Piano --> PiuSedute[Aumenta sedute o righe]
+    Cartella --> AddDoc[Aggiungi: file o fotocamera]
+    Cartella --> Viewer[Visualizzatore protetto]
 
     Res --> ResSett[Settimanale]
     Res --> ResMese[Mensile]
+    Res --> ResTrim[Trimestrale T1-T4]
     Res --> ResAnno[Annuale]
     Res --> DaInc[Da incassare]
     Res --> Export[Export Excel]
-    ResSett & ResMese --> Scheda
+    ResSett & ResMese & ResTrim --> Scheda
     DaInc --> Pag
 
-    Tratt --> TrattEdit[Nuovo / modifica trattamento]
+    Tratt --> TrattEdit[Nuova / modifica prestazione: tipo, durata, prezzo, colore, percorso]
+    Home --> Prox[Prossimo appuntamento: WhatsApp, scheda]
+    Home --> AgOggi[Agenda di oggi]
+    Home --> IncMese[Incassi del mese]
+    Prox --> Scheda
+    AgOggi --> DetApp
 
     Imp --> ImpCal[Visualizzazione calendario]
     Imp --> ImpSic[Sicurezza e sblocco]
@@ -86,6 +105,20 @@ flowchart LR
 ```
 
 ## 3. Flussi
+
+### F-00 — Home
+```mermaid
+flowchart TD
+    A[Sblocco riuscito] --> B[Home: saluto, data, ora, N appuntamenti oggi]
+    B --> C[Prossimo appuntamento tra X minuti]
+    C --> C1[Promemoria WhatsApp]
+    C --> C2[Apri scheda paziente]
+    B --> D[Agenda di oggi con stati: Pagato, Da incassare, Prossimo, Programmato]
+    D --> D1[Tocco: dettaglio appuntamento]
+    D --> D2[Apri calendario]
+    B --> E[Incassi del mese: incassato, da incassare, confronto con il mese prima]
+    B --> F[Menu: ultimo backup, Esegui backup ora]
+```
 
 ### F-01 — Primo avvio
 ```mermaid
@@ -102,7 +135,9 @@ flowchart TD
     G --> H{Biometria disponibile?}
     H -- Sì --> I[Attiva impronta / volto?]
     H -- No --> J
-    I --> J[Compila i trattamenti: nome e prezzo]
+    I --> J0[Tipo di studio: Fisioterapia, Medico, Psicologia, Nutrizione, Osteopatia, Altro]
+    J0 --> J1[Pazienti, Clienti o Assistiti]
+    J1 --> J[Prestazioni proposte dal modello: completa i prezzi]
     J --> K[Collega Google Drive per il backup automatico]
     K -- Più tardi --> M
     K -- Collega --> M[Calendario di oggi]
@@ -144,8 +179,8 @@ flowchart TD
     F -- Sì --> D
     F -- No --> G[Nuovo paziente: nome, cognome, telefono]
     G --> D
-    D --> H[Proposti: trattamento, durata, prezzo dal listino, ciclo attivo, entrambi se i cicli attivi sono 2]
-    H --> H2{Cambiare durata, prezzo o ciclo?}
+    D --> H[Proposti: prestazione, durata, prezzo concordato e riga del piano attivo, tutte le righe se sono più di una]
+    H --> H2{Cambiare durata, prezzo o riga?}
     H2 -- Sì --> H3[Modifica nel pannello o aggiungi un trattamento] --> I
     H2 -- No --> I[Tocco su Salva]
     I --> N[Evento nel calendario, affiancato se sovrapposto]
@@ -169,23 +204,30 @@ sequenceDiagram
     UI-->>U: ricalcola le colonne dei sovrapposti e mostra "Spostato a mar 25, 10:30 — Annulla"
 ```
 
-### F-05 — Ciclo di sedute
+### F-05 — Piano di trattamento e generazione delle sedute
 ```mermaid
 flowchart TD
-    A[Scheda paziente o nuovo appuntamento: Nuovo ciclo] --> B[Trattamento, N sedute previste, data inizio]
-    B --> C[Ciclo attivo: 0 svolte, 0 prenotate, N da prenotare]
-    C --> D[La fisioterapista crea appuntamenti nel calendario]
-    D --> E[Ciclo proposto già selezionato]
-    E --> F[Avanzamento aggiornato: Seduta k di N]
-    F --> G{Svolte + prenotate = N?}
-    G -- No --> D
-    G -- Sì --> H[Ciclo tutto prenotato]
-    H --> I{Servono altre sedute?}
-    I -- Sì --> J[Aumenta N di 1, 2 o n] --> D
-    I -- No --> K{Svolte = N?}
-    K -- Sì --> L[Ciclo completato: chiudi]
-    L --> M{Anticipo rimasto?}
-    M -- Sì --> N2[Diventa credito del paziente]
+    A[Scheda paziente, tab Percorsi: Nuovo percorso] --> B[Nome del percorso, inizio, appuntamenti a settimana]
+    B --> C[Righe: prestazione, appuntamenti, prezzo unitario, in ordine]
+    C --> D{Modalità di pagamento}
+    D -- A seduta --> F
+    D -- Anticipato --> F
+    D -- A rate --> E[Numero di rate e cadenza, importi e scadenze proposti]
+    E --> F[Riepilogo: totale appuntamenti, totale del percorso, fine prevista]
+    F --> G[Salva percorso]
+    G --> H{Interruttore: crea gli appuntamenti in calendario?}
+    H -- Più tardi --> Z[Piano attivo: tutte le sedute da prenotare]
+    H -- Sì --> I[Giorni e orari, da quale data, tutte o prossime k sedute]
+    I --> J[Anteprima: date con una prestazione ciascuna, righe in ordine, altri appuntamenti nello stesso orario]
+    J --> K{Spostare o togliere date?}
+    K -- Sì --> J
+    K -- No --> L[Conferma: transazione unica]
+    L --> M[Sedute in calendario con prezzo concordato]
+    M --> N[Avanzamento: sedute svolte e importo pagato rispetto al totale]
+    N --> O{Servono altre sedute?}
+    O -- Sì --> P[Aumenta la riga e genera le successive] --> J
+    O -- No --> Q{Tutte svolte?}
+    Q -- Sì --> R[Piano completato: chiudi]
 ```
 
 ### F-06 — Seduta svolta e pagamento
@@ -193,44 +235,49 @@ flowchart TD
 flowchart TD
     A[Tocco sull'appuntamento] --> B[Dettaglio]
     B --> C[Tocco su Svolto]
-    C --> D{Coperta da anticipo del ciclo?}
-    D -- Sì --> E[Già pagata: nessuna azione]
+    C --> D{Piano anticipato o a rate?}
+    D -- Sì --> E[Coperta dai pagamenti del piano: nessuna azione]
     D -- No --> F[Tocco su Segna pagato]
     F --> G{Credito disponibile?}
     G -- Sì --> H[Proposta: usa il credito] --> I
     G -- No --> I["Registrato: residuo, oggi, ultimo metodo — Annulla · Modifica"]
     I -- Modifica --> J[Modulo: importo, data, Contanti o Carta, altre sedute]
     B --> X[Disdetta o assenza: Elimina]
-    X --> Y[Le quote pagate tornano ad anticipo o credito]
+    X --> Y[Le quote pagate tornano al piano o al credito]
 ```
 
-### F-06b — Anticipo del ciclo
+### F-06b — Pagamenti del piano: anticipo e rate
 ```mermaid
 flowchart TD
-    A[Dettaglio ciclo: Registra anticipo] --> B["Importo proposto: totale previsto meno già pagato"]
-    B --> C[Data di incasso e metodo: Contanti o Carta]
-    C --> D[Salva: il pagamento è legato al ciclo]
-    D --> E[Copre in ordine di data le sedute del ciclo già associate]
-    E --> F[Il resto rimane come anticipo disponibile]
-    F --> G[Ogni nuova seduta associata viene coperta in automatico]
+    A[Dettaglio piano] --> B{Modalità}
+    B -- Anticipato --> C[Registra anticipo: importo proposto = totale meno pagato]
+    B -- A rate --> D[Registra rata: importo della prima rata non coperta]
+    C & D --> E[Data di incasso e metodo: Contanti o Carta]
+    E --> F[Salva: pagamento legato al piano]
+    F --> G[reconcilePlan: copre le voci del piano in ordine di data]
+    G --> H[Il resto resta disponibile sul piano]
+    H --> I[Nuove sedute del piano coperte in automatico]
+    D --> J[Stato rate aggiornato: pagata, parziale, da pagare, scaduta]
 ```
 
 ### F-07 — Resoconti ed export Excel
 ```mermaid
 flowchart TD
-    A[Resoconti] --> B{Settimana o mese?}
+    A[Resoconti] --> B{Settimana, mese, trimestre o anno?}
     B --> C[Visite svolte, totale incassato, da incassare, contanti e carta]
     C --> D[Tabella per paziente: visite, incassato, media]
     D --> E[Tocco su un paziente: resoconto del paziente]
     C --> F[Confronto con il periodo precedente]
     A --> G[Esporta Excel]
-    G --> H[Scelta del mese]
-    H --> I[File xlsx: Paziente e Importo dei pagamenti del mese, più il totale]
+    G --> H{Mese, trimestre T1-T4 o anno?}
+    H --> H2{Tutti i pazienti o uno solo?}
+    H2 --> H3{Excel, CSV o PDF?}
+    H3 --> I[Riepilogo e nome del file incassi_periodo: Paziente e Importo, subtotali mensili, totale]
     I --> J[Avviso: il file non è cifrato]
     J --> K[Condivisione: email, WhatsApp, Drive]
 ```
 
-### F-08 — Backup automatico su Google Drive
+### F-08 — Backup automatico su Google Drive (documenti compresi)
 ```mermaid
 flowchart TD
     A[Sblocco riuscito] --> B{Backup scaduto per la frequenza scelta?}
@@ -238,12 +285,16 @@ flowchart TD
     B -- Sì --> C{Drive collegato e rete disponibile?}
     C -- No rete --> R[Riprova al prossimo sblocco] --> Z
     C -- Drive scollegato o token scaduto --> W[Avviso: Ricollega Google Drive] --> Z
-    C -- Sì --> D[Dump JSON delle tabelle + versione dello schema]
+    C -- Sì --> Q{Spazio libero su Drive sufficiente?}
+    Q -- No --> W2[Avviso: spazio Drive insufficiente] --> Z
+    Q -- Sì --> D1[Documenti nuovi: hash non presenti in backup_blob]
+    D1 --> D2[Carica solo quei file cifrati in allegati]
+    D2 --> D[Dump JSON delle tabelle, chiavi dei documenti comprese]
     D --> E[AES-256-GCM con la chiave del backup dal secure storage]
-    E --> F[Caricamento resumable nella cartella Kinesis Backup]
+    E --> F[Carica il manifesto per ultimo]
     F --> G{Checksum uguale?}
     G -- No --> R
-    G -- Sì --> H[Salva l'esito e cancella le copie oltre le ultime K]
+    G -- Sì --> H[Salva l'esito, tiene le ultime K copie, cancella i documenti non più citati]
     H --> Z
 ```
 
@@ -272,9 +323,11 @@ sequenceDiagram
         alt codice errato o file corrotto
             App-->>U: errore, nessuna modifica
         else ok
-            App-->>U: riepilogo con data e numero di pazienti, appuntamenti, pagamenti
+            App-->>U: riepilogo con data, pazienti, appuntamenti, pagamenti, documenti e MB da scaricare
             U->>App: conferma
+            App->>G: scarica i documenti citati nel manifesto, verifica gli hash
             App->>DB: DB temporaneo con nuova chiave, import, migrazioni, controlli
+            App->>App: vault temporaneo con i documenti scaricati
             App->>App: sostituzione atomica, il codice diventa quello del backup
             App-->>U: calendario di oggi e proposta di attivare la biometria
         end
@@ -294,4 +347,45 @@ flowchart TD
     F -- No --> H[Proposta: copia il testo]
     G --> I[Spunta promemoria aperto]
     I --> J[Prossimo paziente di domani] --> B
+```
+
+### F-11 — Aggiunta di un documento alla cartella clinica
+```mermaid
+flowchart TD
+    A[Scheda paziente: Cartella clinica] --> B[Aggiungi documento]
+    B --> C{Fonte}
+    C -- Fotocamera --> D[Fotocamera nell'app, niente galleria]
+    D --> E[Ritaglia e ruota, altra pagina o conferma]
+    C -- File --> F[Selettore di sistema: PDF o immagini]
+    F --> G{Più di 25 MB?}
+    G -- Sì --> X[Messaggio: file troppo grande]
+    G -- No --> H
+    E --> H[Immagini: ridimensiona e rimuove EXIF e GPS]
+    H --> I[Tipo: Referto, Immagine, Prescrizione, Consenso]
+    I --> J[Titolo e data proposti, piano facoltativo]
+    J --> K[Cifra con chiave casuale AES-256-GCM]
+    K --> L[Scrive il file in vault, poi la riga nel DB in transazione]
+    L --> M[Documento nella cartella, con miniatura cifrata]
+```
+
+### F-12 — Consultazione di un documento
+```mermaid
+sequenceDiagram
+    actor U as Fisioterapista
+    participant UI as Visualizzatore
+    participant DB as DB cifrato
+    participant V as Vault
+    U->>UI: tocco sul documento
+    UI->>UI: attiva il blocco degli screenshot
+    UI->>DB: legge chiave e nonce del documento
+    UI->>V: legge il file cifrato
+    UI->>UI: decifra in memoria e mostra immagine o PDF
+    opt Condividi
+        U->>UI: Condividi
+        UI-->>U: avviso: il file uscirà non cifrato
+        UI->>UI: file temporaneo in cache, poi menu di condivisione
+        UI->>UI: cancella il file temporaneo
+    end
+    Note over UI: chiusura del visualizzatore o blocco dell'app
+    UI->>UI: rilascia i dati decifrati e disattiva il blocco degli screenshot
 ```

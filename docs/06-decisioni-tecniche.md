@@ -1,6 +1,6 @@
 # 06 — Decisioni tecniche (ADR)
 
-> Stato: bozza v0.4 — 26/11/2026
+> Stato: bozza v0.9 — 11/12/2026 (ADR-19: vendita su Google Play; ADR-20: recupero con lo sblocco del tablet)
 > Formato: *Contesto → Decisione → Alternative scartate → Conseguenze*. Stati possibili: **Accettata**, **Proposta** (da confermare con uno spike), **Superata**.
 > ⚠️ Lo stato delle librerie è stato verificato sul web a novembre 2026, senza installarle: le versioni esatte e la compatibilità con l'SDK Expo vanno confermate nello **spike di M0**.
 
@@ -13,16 +13,21 @@
 | ADR-03 | ORM e migrazioni | Drizzle ORM + drizzle-kit (driver expo) | Proposta (spike) |
 | ADR-04 | Calendario e drag & drop | `@super-calendar/native`; fallback `@howljs/calendar-kit` + vista mese custom | Proposta (spike) |
 | ADR-05 | Chiavi e autenticazione | Chiave DB casuale in SecureStore; codice (PIN o password) come verificatore Argon2id; biometria come sblocco aggiuntivo; chiave del backup derivata dal codice e conservata | Accettata |
-| ADR-06 | Formato del backup | Dump logico JSON versionato, AES-256-GCM, chiave dal codice di accesso con Argon2id | Accettata |
+| ADR-06 | Formato del backup | Manifesto logico JSON versionato, AES-256-GCM, chiave dal codice di accesso; i documenti come blob separati (ADR-17) | Accettata |
 | ADR-07 | Date, valuta, localizzazione | date-fns + locale `it`, Intl per la valuta, importi in centesimi | Accettata |
 | ADR-08 | Stato e accesso ai dati nella UI | Query reattive Drizzle (`useLiveQuery`) + Zustand per lo stato UI; dominio puro separato | Proposta |
-| ADR-09 | Build, distribuzione, aggiornamenti | APK via EAS; OTA solo per correzioni JS senza migrazioni | Accettata |
-| ADR-10 | Export Excel | XLSX mensile (Paziente, Importo) con una libreria JS pura | Proposta |
+| ADR-09 | Build, distribuzione, aggiornamenti | APK via EAS per i test, AAB su Google Play per la distribuzione (ADR-19); OTA solo per correzioni JS senza migrazioni | Accettata |
+| ADR-10 | Export degli incassi | XLSX, CSV e PDF per mese, trimestre o anno (Paziente, Importo) | Proposta |
 | ADR-11 | Destinazione del backup | Google Drive API (`drive.file`) dall'app, senza server; automatico dopo lo sblocco; file locale come alternativa | Proposta (spike) |
 | ADR-12 | Struttura del codice | Livelli UI → casi d'uso → dominio puro; dati e infrastruttura dietro i casi d'uso; regole di confine in lint | Accettata |
 | ADR-13 | Migrazioni | Migratore proprio sul journal di drizzle-kit con `migrateTo(n)` e `PRAGMA user_version` | Proposta (spike) |
-| ADR-14 | Riconciliazione degli anticipi | Funzione idempotente `reconcileSeries` eseguita dopo ogni modifica a un ciclo | Accettata |
+| ADR-14 | Riconciliazione dei pagamenti del piano | Funzione idempotente `reconcilePlan` eseguita dopo ogni modifica a un piano (prima `reconcileSeries` sui cicli) | Accettata |
 | ADR-15 | Strategia di test | Jest sul dominio, `node:sqlite` per i dati, Maestro per i test end-to-end | Accettata |
+| ADR-16 | Cifratura dei documenti | Vault di file AES-256-GCM con chiave casuale per file custodita nel DB cifrato | Accettata |
+| ADR-17 | Backup con documenti | Manifesto + blob cifrati indirizzati per hash, caricati una sola volta (incrementale) | Proposta (spike G) |
+| ADR-18 | Acquisizione e visualizzazione | `expo-camera` nell'app, `expo-image-manipulator` per ridimensionare, visualizzatore PDF interno all'app | Proposta (spike F) |
+| ADR-19 | Distribuzione e vendita | Solo Google Play, app a pagamento una tantum (5–10 €); iOS fuori dall'MVP; APK solo per i test | Accettata |
+| ADR-20 | Recupero dell'accesso | Nuovo codice dopo la biometria o lo **sblocco del tablet** (credenziale del dispositivo), con backup immediato; reset totale + importazione; niente codice di recupero | Accettata |
 
 ---
 
@@ -67,7 +72,7 @@
 
 **Contesto.** Si vogliono query type-safe con TypeScript strict, migrazioni versionate nel repository e nessuna perdita di dati tra aggiornamenti (RNF-INT).
 
-**Decisione.** **Drizzle ORM** con il driver `expo-sqlite`; **drizzle-kit** (`dialect: 'sqlite'`, `driver: 'expo'`) genera migrazioni SQL incluse nel bundle (Metro configurato per i file `.sql`, oppure `babel-plugin-inline-import`) e applicate all'avvio con `useMigrations` / `migrate` di `drizzle-orm/expo-sqlite/migrator`. Le query reattive usano `useLiveQuery`.
+**Decisione.** **Drizzle ORM** con il driver `expo-sqlite`; **drizzle-kit** (`dialect: 'sqlite'`, `driver: 'expo'`) genera migrazioni SQL incluse nel bundle (i file `.sql` diventano moduli tramite un trasformatore Metro e uno Jest, `scripts/*-sql-transformer.js`: a differenza di `babel-plugin-inline-import` la cache si invalida quando una migrazione cambia) e applicate all'avvio dal migratore proprio (ADR-13). Le query reattive usano `useLiveQuery`.
 
 **Regole aggiuntive.** Prima di ogni migrazione si fa un backup locale automatico (RNF-BAK-08). Le migrazioni generate si rivedono a mano: per SQLite drizzle-kit può ricreare le tabelle per alcune modifiche, e quel SQL va controllato. Un test applica tutte le migrazioni a un DB popolato di ogni versione precedente.
 
@@ -129,7 +134,7 @@
 
 ## ADR-06 — Strategia di backup
 
-**Contesto.** Il backup deve sopravvivere a reinstallazione e cambio di dispositivo (anche Android → iOS), essere cifrato e ripristinabile con versioni più recenti dell'app. La chiave è il codice di accesso (decisione dell'utente). La destinazione è trattata in ADR-11.
+**Contesto.** Il backup deve sopravvivere a reinstallazione e cambio di dispositivo, essere cifrato e ripristinabile con versioni più recenti dell'app. La chiave è il codice di accesso (decisione dell'utente). La destinazione è trattata in ADR-11.
 
 **Decisione.** **Backup logico**:
 - **Contenuto**: un JSON con `{ format_version, schema_version, app_version, created_at, tables: { patient: [...], ... }, settings, counts, sha256 }`, compresso (gzip/deflate in JS).
@@ -142,7 +147,9 @@
 - *Backup automatico Android / iCloud*: non controllabile, e il DB cifrato con la chiave del dispositivo non sarebbe ripristinabile.
 - *Passphrase separata o chiave di recupero*: proposte e scartate dall'utente a favore del codice di accesso (rischio documentato in RNF-BAK-03 e R-01; ridotto se si usa una password).
 
-**Conseguenze.** Serve un archivio di backup di test per ogni `schema_version` (RNF-BAK-09). Il backup non è incrementale, ma con meno di 5 MB non è un problema. La sicurezza del backup è limitata dall'entropia del codice: con un PIN è bassa, con una password è buona.
+**Aggiornamento v0.5.** Il dump diventa il **manifesto** del backup: contiene anche le righe di `document`, quindi le chiavi dei file, e i documenti viaggiano a parte come blob (ADR-17).
+
+**Conseguenze.** Serve un archivio di backup di test per ogni `schema_version` (RNF-BAK-09). Il manifesto non è incrementale, ma con meno di 5 MB non è un problema; i documenti invece sì (ADR-17). La sicurezza del backup è limitata dall'entropia del codice: con un PIN è bassa, con una password è buona.
 
 ---
 
@@ -155,22 +162,24 @@
 
 ## ADR-08 — Stato e accesso ai dati
 
-**Decisione (proposta).** Il DB è la fonte di verità. Le schermate leggono con **query reattive Drizzle** (`useLiveQuery`) su repository tipizzati. Lo stato puramente UI (vista corrente, data selezionata, bozze dei moduli) sta in **Zustand**. La logica di dominio (layout dei sovrapposti, contatori dei cicli, ripartizioni e anticipi, saldi, resoconti) vive in funzioni **pure** testate con Jest/Vitest, senza dipendere da React Native (RNF-MAN-02). Moduli con react-hook-form + zod.
+**Decisione (proposta).** Il DB è la fonte di verità. Le schermate leggono con **query reattive Drizzle** (`useLiveQuery`) su repository tipizzati. Lo stato puramente UI (vista corrente, data selezionata, bozze dei moduli) sta in **Zustand**. La logica di dominio (layout dei sovrapposti, generazione e avanzamento dei piani, rate, ripartizioni, saldi, resoconti) vive in funzioni **pure** testate con Jest/Vitest, senza dipendere da React Native (RNF-MAN-02). Moduli con react-hook-form + zod.
 **Alternative scartate.** *Redux Toolkit*: troppo cerimoniale per un'app con una sola fonte locale. *TanStack Query*: pensato per dati remoti; qui aggiunge poco rispetto alle query reattive.
 
 ---
 
 ## ADR-09 — Build, distribuzione e aggiornamenti
 
-**Decisione.** Due profili EAS: `development` (dev client) e `preview` (APK firmato installabile, `buildType: "apk"`); `production` (AAB) solo se in futuro si passerà al Play Store. Installazione diretta dell'APK sul tablet (download tramite link EAS, oppure trasferimento via USB o Drive). Il **keystore** è gestito da EAS, con una copia esportata e custodita offline (RNF-COMP-02). `versionCode` incrementato a ogni build.
-**EAS Update (OTA)**: ammesso solo per correzioni JS **senza** nuove migrazioni né modifiche native, con `runtimeVersion` legata alla versione dello schema (`policy: fingerprint`, oppure `appVersion` con lo schema incluso). Di default nell'MVP si **distribuiscono solo APK**: è più semplice e prevedibile.
+**Decisione.** Due profili EAS: `development` (dev client) e `preview` (APK firmato installabile, `buildType: "apk"`); `production` (AAB) per **Google Play** (ADR-19). Installazione diretta dell'APK sul tablet (download tramite link EAS, oppure trasferimento via USB o Drive). Il **keystore** è gestito da EAS, con una copia esportata e custodita offline (RNF-COMP-02). `versionCode` incrementato a ogni build.
+**EAS Update (OTA)**: ammesso solo per correzioni JS **senza** nuove migrazioni né modifiche native, con `runtimeVersion` legata alla versione dello schema (`policy: fingerprint`, oppure `appVersion` con lo schema incluso). Di default nell'MVP si **distribuiscono solo build complete** (AAB su Google Play): è più semplice e prevedibile.
 **Conseguenze.** Su Android va permessa l'installazione da origini sconosciute per il canale scelto; la procedura va spiegata alla fisioterapista una volta. Prima di ogni aggiornamento si consiglia un backup (l'app ne propone uno se l'ultimo ha più di 24 ore).
 
 ---
 
 ## ADR-10 — Export Excel
 
-**Decisione (proposta).** **XLSX** (Must, confermato: "va bene un file Excel"; un solo foglio con i pagamenti del mese, colonne Paziente e Importo, D-22) generato con una libreria JS pura che non richieda Node (es. SheetJS Community Edition, distribuita dal suo CDN ufficiale, oppure ExcelJS se funziona su Hermes, oppure una libreria leggera di sola scrittura); da valutare in M6 per peso del bundle, licenza e supporto al formato valuta. Basta una libreria di sola scrittura. Condivisione con `expo-sharing`. Niente CSV (D-22).
+**Aggiornamento v0.7 (C-03).** Tre formati per mese, trimestre o anno, stesso contenuto (Paziente, Importo, subtotali e totale): **CSV** scritto in proprio (UTF-8 con BOM, `;`, RFC 4180); **PDF** con `expo-print` (`printToFileAsync` da un modello HTML della tabella, impaginato A4); **XLSX** come sotto. Nome del file `incassi_<periodo>[_<paziente>].<formato>`.
+
+**Decisione (proposta).** **XLSX** (Must, confermato: "va bene un file Excel"; un solo foglio con i pagamenti del periodo, colonne Paziente e Importo, RF-REP-06) generato con una libreria JS pura che non richieda Node (es. SheetJS Community Edition, distribuita dal suo CDN ufficiale, oppure ExcelJS se funziona su Hermes, oppure una libreria leggera di sola scrittura); da valutare in M6 per peso del bundle, licenza e supporto al formato valuta. Basta una libreria di sola scrittura. Condivisione con `expo-sharing`.
 **Alternative scartate.** *Generazione di file su un server*: fuori dai vincoli. *Solo CSV*: dà problemi con date e importi quando lo si apre in Excel in italiano.
 
 ---
@@ -200,7 +209,7 @@
 
 ## ADR-12 — Architettura a livelli
 
-**Contesto.** Le regole di dominio (righe multiple, cicli, anticipi, saldi) sono la parte più soggetta a errori e devono essere testabili senza dispositivo. Lo sviluppatore è uno solo.
+**Contesto.** Le regole di dominio (voci multiple, piani, anticipi e rate, saldi) sono la parte più soggetta a errori e devono essere testabili senza dispositivo. Lo sviluppatore è uno solo.
 **Decisione.** Livelli `app` (route) → `features` (UI) → `application` (casi d'uso con transazioni) → `domain` (funzioni pure). `data` e `infra` stanno sotto i casi d'uso. Le letture reattive vanno direttamente dalla UI ai repository; tutte le scritture passano dai casi d'uso. I confini sono verificati in CI con regole ESLint. Dettagli in [09-architettura.md](09-architettura.md#3-container-e-livelli-c4-livello-2).
 **Alternative scartate.** *Logica nei componenti e negli hook*: più rapida all'inizio, ma regole duplicate e difficili da testare. *Clean architecture completa con interfacce per ogni repository*: troppa cerimonia per un solo sviluppatore; si usano interfacce solo dove serve sostituire l'implementazione (Drive, orologio, keyring).
 **Conseguenze.** Un po' di codice "di passaggio" in più nei casi d'uso, in cambio di un dominio testabile al 90%.
@@ -212,13 +221,84 @@
 **Alternative scartate.** *Trasformazioni del JSON del backup versione per versione*: un secondo sistema di migrazione da mantenere in parallelo. *Ripristino possibile solo con la stessa versione dell'app*: inaccettabile per un utente non tecnico.
 **Conseguenze.** I file di migrazione rilasciati sono immutabili (controllo in CI). Va verificato nello spike A che Drizzle non richieda la propria tabella `__drizzle_migrations` per funzionare.
 
-## ADR-14 — Riconciliazione idempotente degli anticipi
+## ADR-14 — Riconciliazione idempotente dei pagamenti del piano
 
-**Contesto.** L'anticipo di un ciclo deve coprire in automatico le sedute del ciclo in ordine di data, e restare corretto dopo inserimenti, eliminazioni, cambi di prezzo, aumenti di N, nuove sedute condivise da due cicli e annullamenti.
-**Decisione.** Le ripartizioni dei pagamenti legati a un ciclo **non** si aggiornano evento per evento. Dopo ogni modifica che tocca un ciclo, `reconcileSeries(seriesId)` ricalcola la copertura attesa (funzione pura `planSeriesAdvance`) e applica la differenza nella stessa transazione. I pagamenti liberi e i "Segna pagato" restano ripartizioni esplicite.
-**Conseguenze.** Un solo algoritmo da testare in modo esaustivo (anche con test *property-based*). Costo trascurabile: un ciclo ha poche decine di righe.
+**Contesto.** Anticipi e rate di un piano devono coprire in automatico le voci del piano in ordine di data, e restare corretti dopo inserimenti, generazioni, eliminazioni, cambi di prezzo, aumenti di sedute, righe aggiunte, voci condivise tra due piani e annullamenti. (v0.4: stesso problema sull'anticipo del ciclo.)
+**Decisione.** Le ripartizioni dei pagamenti legati a un piano **non** si aggiornano evento per evento. Dopo ogni modifica che tocca un piano, `reconcilePlan(planId)` ricalcola la copertura attesa (funzione pura `planCoverage`) e applica la differenza nella stessa transazione. Lo **stato delle rate** non si salva: si calcola dalla stessa copertura (§4 del modello dati). I pagamenti senza piano e i "Segna pagato" restano ripartizioni esplicite.
+**Conseguenze.** Un solo algoritmo da testare in modo esaustivo (anche con test *property-based*: la somma coperta non supera mai il pagato, nessuna voce oltre il suo prezzo, risultato indipendente dall'ordine degli eventi). Costo trascurabile: un piano ha poche decine di voci.
 
 ## ADR-15 — Strategia di test
 
 **Decisione.** Jest (`jest-expo`) per il dominio e per i componenti; test di integrazione del livello dati con `node:sqlite` (integrato in Node, nessuna compilazione nativa) e lo stesso schema e le stesse migrazioni (SQLCipher si verifica solo sul dispositivo); Maestro per i flussi end-to-end su emulatore e tablet; una checklist manuale per drag & drop, Drive e reinstallazione. Dettagli in [09-architettura.md §13](09-architettura.md#13-strategia-di-test).
 **Alternative scartate.** *Detox*: più potente ma più oneroso da configurare e mantenere con Expo. *Solo test manuali*: non sostenibile con migrazioni e ripartizioni.
+
+---
+
+## ADR-16 — Cifratura dei documenti della cartella clinica
+
+**Contesto.** I documenti sono dati sanitari (art. 9) e possono pesare decine di MB. SQLCipher cifra il DB, ma salvare i file come BLOB nel DB lo farebbe crescere molto, renderebbe lenti backup e `VACUUM` e impedirebbe il backup incrementale.
+**Decisione.**
+- I file stanno nello spazio privato dell'app, `Paths.document/vault/`, con nomi casuali; le miniature accanto, con un altro nome casuale.
+- Ogni documento ha una **chiave AES-256 casuale** e un nonce; si cifra con **AES-256-GCM**, così l'integrità è verificata a ogni apertura. Chiave e nonce stanno **solo** nella riga `document` del DB cifrato.
+- Lettura e scrittura con l'API `File` di `expo-file-system` (`bytes()` / `write(Uint8Array)`). La cifratura usa lo stesso modulo `infra/security/crypto` del backup; per i file grandi (> 5 MB) lo spike C/F decide se servono la cifratura a blocchi o `react-native-quick-crypto`.
+- Scrittura in due tempi (file temporaneo, rinomina, poi riga nel DB) e pulizia degli orfani all'avvio (§5.7 del modello dati).
+**Alternative scartate.**
+- *File come BLOB in SQLCipher*: DB enorme, backup non incrementale, memoria alta in lettura.
+- *Un'unica chiave per tutti i file in secure storage*: se trapela, tutti i file sono esposti; con la chiave per file, bisogna avere anche il DB.
+- *File in chiaro nella sandbox dell'app*: la sandbox protegge solo da altre app, non da un'estrazione del dispositivo o da un backup.
+**Conseguenze.** Perdere il DB significa perdere anche l'accesso ai file: DB e vault vanno sempre salvati e ripristinati insieme (ADR-17).
+
+## ADR-17 — Backup con documenti: manifesto e blob
+
+**Contesto.** Con 2.000 documenti il backup supera facilmente 1 GB. Ricaricare tutto ogni settimana su Drive non è sostenibile (tempo, batteria, rete dello studio, quota).
+**Decisione (proposta, spike G).**
+- Il backup è fatto da un **manifesto** `.kbak` (ADR-06: dump cifrato con la chiave del backup, comprese le chiavi dei documenti) e dai **blob**: i file del vault **così come sono**, già cifrati, chiamati con l'hash SHA-256 del loro contenuto e messi in `Kinesis Backup/allegati/`.
+- **Incrementale**: si caricano solo i blob che non risultano in `backup_blob` (indice locale, ricostruibile elencando la cartella). Il manifesto si carica **per ultimo**, così un backup interrotto non lascia mai un manifesto che cita blob mancanti.
+- **Pulizia**: dopo un backup riuscito si cancellano i manifesti oltre i K conservati e i blob che nessun manifesto conservato cita.
+- **Ripristino**: manifesto → elenco dei blob → download con verifica dell'hash → vault temporaneo → sostituzione atomica insieme al DB.
+- **Export su file** (USB): un unico archivio ZIP non compresso con il manifesto e tutti i blob.
+- **Quota**: prima del caricamento `about.get` con `storageQuota`; avviso se lo spazio non basta.
+**Alternative scartate.**
+- *Un unico file cifrato con tutto dentro*: semplice, ma ogni backup ricarica tutto.
+- *Ricifrare i blob con la chiave del backup*: inutile, perché le chiavi dei file sono già dentro il manifesto cifrato, e impedirebbe il caricamento una sola volta.
+**Conseguenze.** Chi ottiene un blob non può leggerlo senza manifesto e codice di accesso. Il formato del backup passa a `format_version = 2`: da definire subito in M3, così il passaggio non diventa una migrazione del formato.
+
+## ADR-18 — Acquisizione e visualizzazione dei documenti
+
+**Contesto.** Le foto non devono finire nella galleria e i file non devono uscire in chiaro verso altre app (RNF-SEC-14). Dalla documentazione SDK 58: `ImagePicker.launchCameraAsync` non dice se la foto venga salvata nella galleria; `File.preview()` di `expo-file-system` apre il file in un'**app esterna** (Android) o in Quick Look (iOS); per l'Excel e i PDF di Expo non esiste un visualizzatore interno.
+**Decisione (proposta, spike F).**
+- **Fotocamera**: `expo-camera` (`CameraView` e scatto dentro l'app), con il file scattato letto, cifrato e cancellato subito dalla cache. `expo-image-picker` resta l'alternativa se lo spike conferma che non scrive nella galleria.
+- **Elaborazione**: `expo-image-manipulator` (`ImageManipulator.manipulate(...).resize(...).renderAsync()` e `saveAsync({ format: JPEG, compress: 0.8 })`). La ricodifica dovrebbe eliminare gli EXIF, ma la documentazione non lo dice: **va verificato nello spike**; altrimenti si rimuovono i blocchi EXIF a mano prima della cifratura.
+- **Importazione**: `expo-document-picker` (PDF e immagini), con copia nella cache e cifratura immediata.
+- **Immagini**: visualizzatore interno (`expo-image` con zoom tramite gesture).
+- **PDF**: visualizzatore **interno**. Candidati: `react-native-pdf` (nativo, richiede config plugin e development build) oppure una WebView con pdf.js incluso nel bundle e il PDF passato in memoria. **Non** si usa `File.preview()`, che consegnerebbe il file in chiaro a un'altra app.
+- **Multipagina da fotocamera** (Should): unione delle foto in un PDF con `expo-print` (`printToFileAsync` da HTML con le immagini), poi cifratura e cancellazione del file temporaneo.
+**Criteri dello spike F.** Nessun file nella galleria né in cartelle condivise dopo lo scatto; EXIF e GPS assenti nel file salvato; apertura di un PDF di 10 MB in meno di 2 s; nessun file in chiaro rimasto in cache dopo la chiusura; `FLAG_SECURE` attivabile solo sulle schermate della cartella.
+**Conseguenze.** Uno o due moduli nativi in più (`expo-camera`, eventualmente `react-native-pdf`); il visualizzatore PDF interno è il punto più incerto.
+
+## ADR-19 — Distribuzione e vendita
+
+**Contesto.** L'app diventa un prodotto per singoli professionisti, venduto a 5–10 €. Il tablet di riferimento è Android: l'11/12/2026 si decide di vendere **solo su Google Play** (D-45). Vincoli: nessun backend, sviluppatore unico, nessun accesso ai dati degli utenti.
+**Decisione.**
+- **Google Play**, app **a pagamento con acquisto una tantum**: AAB costruito con EAS (`eas build -p android --profile production`) e caricato con `eas submit`; tracce di test interno e chiuso prima della produzione. **Play App Signing**: la chiave di firma la custodisce Google, la chiave di upload resta in EAS e in una copia offline.
+- **APK** solo per test (profilo `preview`) e per le prove sul tablet di sviluppo; non si distribuisce ai clienti.
+- **iOS fuori dall'MVP** (⚠️ A-55): la codebase resta compatibile, quindi una versione per l'App Store resta possibile più avanti.
+- **Nessun account e nessun server di licenze**: la licenza è l'acquisto su Play. *(Could)* Verifica della licenza di Play solo se emergono copie non autorizzate.
+- **Materiali obbligatori**: privacy policy pubblica, pagina di supporto, modulo Sicurezza dei dati, dichiarazione per le app sanitarie, schermata di consenso Google con dominio verificato (RNF-DIS-03…07).
+**Alternative scartate.** *Abbonamento*: gestione degli acquisti e valore continuativo da giustificare. *App gratuita con acquisto in-app*: più lavoro (Play Billing) senza vantaggi per un prezzo una tantum. *APK venduto fuori dallo store*: nessun controllo delle copie, pagamenti e IVA da gestire a mano, aggiornamenti manuali. *App Store nell'MVP*: un secondo store da mantenere (account Apple, revisioni, test iOS) per un tablet di riferimento che è Android.
+**Conseguenze.** Gli aggiornamenti arrivano da Play; i dati non si perdono grazie alle migrazioni (RNF-INT). Il client OAuth di Google va registrato con l'impronta SHA-1 della chiave di firma di Play. La fiscalità della vendita va verificata con il commercialista (D-49).
+
+## ADR-20 — Recupero dell'accesso senza server
+
+**Contesto.** Con molti professionisti, "ho dimenticato il codice" sarà la richiesta di assistenza più frequente (D-43). Non c'è un server che possa reimpostarlo. Un codice di recupero da custodire è stato scartato dall'utente (D-47: perderlo non risolve nulla); la richiesta è che **anche con il codice perso si possano salvare i dati e ripartire con un nuovo codice**.
+**Decisione.**
+1. La **chiave del DB** è già casuale e sta nel secure storage del dispositivo (ADR-05): il codice protegge l'accesso all'app, non la cifratura del DB. Quindi un'autenticazione forte alternativa basta per scegliere un nuovo codice **senza perdere i dati**.
+2. **Autenticazioni ammesse** per reimpostare il codice (RF-ACC-05): la **biometria** dell'app, oppure la **credenziale del dispositivo** (PIN, sequenza o password del tablet) tramite `LocalAuthentication.authenticateAsync` con il fallback del dispositivo attivo (`disableDeviceFallback: false`).
+3. Dopo l'autenticazione: backup di sicurezza locale (con la proposta di scaricarlo), scelta del nuovo codice, nuovo verificatore e nuova chiave del backup (`key_generation + 1`), backup immediato su Drive.
+4. **Reset totale**: cancella DB, vault e chiavi e apre l'importazione di un backup (si apre con il codice del momento in cui è stato fatto).
+5. Al primo avvio l'app verifica che il tablet abbia un **blocco schermo** e, se manca, consiglia di attivarlo.
+**Alternative scartate.** *Codice di recupero*: scartato dall'utente. *Reset fatto dallo sviluppatore*: impossibile senza server e contrario al principio di non accedere ai dati. *Domande di sicurezza*: entropia troppo bassa. *Backup senza alcuna autenticazione*: chiunque prenda il tablet potrebbe esportare tutti i dati.
+**Conseguenze.**
+- Chi conosce il **PIN del tablet** può reimpostare il codice dell'app e vedere i dati: la protezione dell'app non è più forte di quella del tablet. Va spiegato al primo avvio (R-30): il PIN del tablet non va condiviso.
+- I backup fatti **prima** della reimpostazione restano apribili solo con il codice vecchio: se il tablet si rompe **e** il codice è stato dimenticato prima di una reimpostazione, quei backup sono persi (R-02). Il backup immediato dopo ogni reimpostazione riduce il problema.
+- Il backup resta cifrato con una chiave derivata dal codice, quindi R-01 (PIN corto) resta: l'app continua a consigliare la password.

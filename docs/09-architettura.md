@@ -1,6 +1,6 @@
 # 09 — Architettura
 
-> Stato: bozza v0.1 — 26/11/2026 · Base: requisiti v0.4 ([02](02-requisiti-funzionali.md), [03](03-requisiti-non-funzionali.md)), modello dati ([04](04-modello-dati.md)), ADR ([06](06-decisioni-tecniche.md)).
+> Stato: bozza v0.4 — 11/12/2026 (recupero con lo sblocco del tablet; distribuzione su Google Play) · Base: requisiti v0.6 (mockup in [docs/mockup](mockup/)) (piani di trattamento, cartella clinica, trimestri) ([02](02-requisiti-funzionali.md), [03](03-requisiti-non-funzionali.md)), modello dati ([04](04-modello-dati.md)), ADR ([06](06-decisioni-tecniche.md)).
 > Le parti marcate **🧪 spike** dipendono dagli spike di M0 ([08](08-roadmap.md)); le assunzioni nuove sono marcate **⚠️ AR-xx**.
 
 ## 1. Obiettivi e vincoli che guidano l'architettura
@@ -10,7 +10,8 @@
 | Un solo sviluppatore, una sola codebase | Expo managed con development build; poche dipendenze, tutte mantenute; nessun backend. | ADR-01 |
 | Dati solo sul dispositivo, cifrati | SQLite con SQLCipher; chiavi in secure storage; unica uscita di rete verso Google Drive (backup cifrato). | ADR-02, ADR-05, ADR-11 |
 | Nessuna perdita di dati | Migrazioni versionate con un migratore proprio; backup automatico prima di ogni migrazione; ripristino atomico. | RNF-INT, RNF-BAK |
-| Regole di dominio non banali (cicli, anticipi, righe multiple, saldi) | **Dominio puro** separato da UI e DB, testato in isolamento. | RNF-MAN-02 |
+| Regole di dominio non banali (piani, anticipi e rate, voci multiple, saldi) | **Dominio puro** separato da UI e DB, testato in isolamento. | RNF-MAN-02 |
+| Dati sanitari in file (cartella clinica) | **Vault** di file cifrati con chiave per file; nessun file in chiaro fuori dall'app; backup incrementale dei blob. | RNF-SEC-13/14, ADR-16/17 |
 | Calendario fluido con drag & drop e sovrapposizioni | Libreria dietro un **adattatore**; layout dei sovrapposti calcolato nel dominio; caricamento a finestra. | ADR-04, RNF-PERF |
 | Azioni frequenti in ≤ 2–3 tocchi | Layout master-detail su tablet; azioni rapide con "Annulla" invece di conferme. | RNF-USA-02 |
 
@@ -18,7 +19,7 @@
 
 ```mermaid
 flowchart LR
-    F([Fisioterapista]) -->|usa| APP[App Kinesis<br/>tablet Android, poi iOS]
+    F([Professionista: fisioterapista, medico, psicologo…]) -->|usa| APP[App Kinesis<br/>tablet Android, poi iOS]
     APP -->|backup cifrato .kbak<br/>OAuth + Drive API v3| GD[(Google Drive<br/>account della fisioterapista)]
     APP -->|link wa.me con testo precompilato| WA[WhatsApp]
     APP -->|file xlsx tramite condivisione di sistema| SH[Email, WhatsApp, Drive]
@@ -103,14 +104,15 @@ flowchart TB
 | Crittografia | `react-native-quick-crypto` (AES-256-GCM, scrypt, random) 🧪; Argon2id nativo se disponibile e affidabile, altrimenti scrypt (ADR-05) | Piano B in JS puro: `@noble/ciphers` + `@noble/hashes`. |
 | Compressione | `fflate` (gzip in JS) | Backup < 5 MB. |
 | Google | `@react-native-google-signin/google-signin` + Drive API v3 via `fetch` 🧪 | Scope `drive.file`. |
-| File | `expo-file-system` (anche Storage Access Framework), `expo-sharing`, `expo-document-picker` | |
+| File | `expo-file-system` (API `File`/`Directory`/`Paths`, anche Storage Access Framework), `expo-sharing`, `expo-document-picker` | |
+| Cartella clinica | `expo-camera` (scatto nell'app), `expo-image-manipulator` (ridimensionamento e ricodifica), `expo-image` (visualizzazione), visualizzatore PDF interno: `react-native-pdf` oppure WebView con pdf.js 🧪 spike F; `expo-print` per unire più foto in un PDF (Should) | ADR-18 |
 | Notifiche | `expo-notifications`, solo **locali** | Promemoria serale e avviso di backup. |
 | Background | `expo-background-task` (aiuto facoltativo per il backup) | Non affidabile per definizione (RNF-BAK-11). |
-| Excel | SheetJS Community Edition (dal CDN ufficiale) 🧪 in M6 | Scrittura `.xlsx` in base64, poi su file. |
+| Export incassi | XLSX con SheetJS Community Edition (dal CDN ufficiale) 🧪, CSV scritto in proprio, PDF con `expo-print` da un modello HTML (C-03, ADR-10) | M7 |
 | Icone | `@expo/vector-icons` | |
 | Test | Jest (`jest-expo`), React Native Testing Library, `node:sqlite` (integrato in Node) per i test dei dati, Maestro per i test end-to-end | §13. |
 | Qualità | ESLint, Prettier, `tsc --noEmit`, regole di confine tra moduli | CI su GitHub Actions. |
-| Build | EAS Build (`development`, `preview` APK) | OTA disattivato di default (ADR-09). |
+| Build | EAS Build (`development`, `preview` APK di test, `production` AAB per Google Play) + `eas submit` | OTA disattivato di default (ADR-09, ADR-19). |
 
 ## 5. Struttura del repository
 
@@ -129,9 +131,10 @@ kinesis/
 │  │  ├─ calendar/            # viste, adattatore CalendarView, pannelli nuovo/dettaglio
 │  │  ├─ patients/            # elenco, ricerca, scheda/resoconto
 │  │  ├─ treatments/          # listino
-│  │  ├─ series/              # cicli, avanzamento, anticipo
+│  │  ├─ plans/               # piani di trattamento, generazione, avanzamento, anticipi e rate
+│  │  ├─ records/             # cartella clinica: elenco, acquisizione, visualizzatore protetto
 │  │  ├─ payments/            # segna pagato, modulo pagamento, credito
-│  │  ├─ reports/             # settimanale, mensile, annuale, da incassare, export
+│  │  ├─ reports/             # settimanale, mensile, trimestrale, annuale, da incassare, export
 │  │  ├─ reminders/           # promemoria di domani
 │  │  ├─ backup/              # stato, impostazioni Drive, ripristino
 │  │  ├─ security/            # schermate di sblocco e configurazione del codice
@@ -163,18 +166,20 @@ Funzioni **pure e deterministiche**: ricevono dati e restituiscono risultati, se
 | Modulo | Responsabilità | RF |
 |---|---|---|
 | `money` | Centesimi; parsing di `45`, `45,5` e `1.234,50`; formattazione in euro. | RF-PAG-02 |
-| `time` | Fuso Europe/Rome; confini locali di giorno, settimana (da lunedì) e mese; conversione UTC ↔ locale; "domani" e "prossimo giorno mostrato". | RNF-INT-06 |
+| `time` | Fuso Europe/Rome; confini locali di giorno, settimana (da lunedì), mese e **trimestre**; conversione UTC ↔ locale; "domani" e "prossimo giorno mostrato". | RNF-INT-06 |
 | `calendarLayout` | Dati gli eventi di un giorno, calcola gruppi di sovrapposizione, colonne e larghezze (algoritmo a colonne di Google Calendar); applica la larghezza minima e il "+N" oltre 3. | RF-CAL-06 |
-| `appointment` | Prezzo della seduta (Σ righe); stato di pagamento; validazioni (fine > inizio, ≥ 1 riga, un ciclo al massimo una volta per seduta). | RF-CAL-05, RF-CAL-17 |
-| `series` | Avanzamento (svolte, prenotate, da prenotare, rimanenti); numero della seduta; totale previsto; regole di aumento e riduzione di N; stato completato. | RF-CIC-03/04 |
-| `allocation` | **Motore di ripartizione**: `planSeriesAdvance` (anticipo → righe del ciclo per data), `planMarkPaid` (copertura di una seduta), `planFreePayment` (FIFO), `planPriceReduction` (riduzione delle quote in eccesso). Restituisce **un piano** (ripartizioni da creare, modificare o eliminare), che il caso d'uso applica. | RF-PAG-01…08 |
-| `balances` | Totale versato, da incassare (già svolte / future), credito, anticipo disponibile. | RF-SCH-01 |
-| `reports` | Definizioni dei resoconti (visite = appuntamenti `done`, incassato per `paid_on`), confronti e percentuali; aggregazione di righe già filtrate dal DB. | RF-REP-01…05 |
+| `appointment` | Prezzo della seduta (Σ voci); stato di pagamento; validazioni (fine > inizio, ≥ 1 voce, una riga di piano al massimo una volta per seduta, voce e riga con la stessa prestazione e lo stesso paziente). | RF-CAL-05, RF-CAL-17 |
+| `plans` | Totale del piano e delle righe; avanzamento (sedute svolte / totali, pagato / totale); numero della seduta per riga; regole di modifica (aumento e riduzione delle sedute, cambio della modalità solo senza pagamenti); **`generatePlanSessions`** (date e voci dalla frequenza settimanale e dagli slot, ora legale compresa, anteprima). | RF-PIA-01…05, RF-PIA-08 |
+| `installments` | Proposta delle rate (importi uguali, resto sull'ultima, cadenza mensile o ogni N settimane); copertura e stato delle rate (pagata, parziale, da pagare, scaduta); ricalcolo delle rate non coperte. | RF-PIA-07 |
+| `allocation` | **Motore di ripartizione**: `planCoverage` (pagamenti del piano → voci del piano per data), `planMarkPaid` (copertura di una seduta), `planFreePayment` (FIFO), `planPriceReduction` (riduzione delle quote in eccesso). Restituisce **un piano** (ripartizioni da creare, modificare o eliminare), che il caso d'uso applica. | RF-PAG-01…08 |
+| `balances` | Totale versato, da incassare (voci a seduta già svolte / future; piani anticipati; rate scadute / future), credito, disponibile sui piani. | RF-SCH-01, RF-REP-04 |
+| `reports` | Definizioni dei resoconti (visite = appuntamenti `done`, incassato per `paid_on`), **periodi** settimana, mese, trimestre (T1–T4) e anno con i loro confini locali e i periodi di confronto; aggregazione di righe già filtrate dal DB. | RF-REP-01…05, RF-REP-10 |
+| `documents` | Regole dei documenti (tipi, campi obbligatori, dimensione massima, MIME ammessi); titolo e data proposti; scadenza del cestino. | RF-DOC-01…06 |
 | `patients` | Normalizzazione per la ricerca (minuscole, senza accenti, parole in qualsiasi ordine); validazione del codice fiscale (con omocodia); normalizzazione E.164. | RF-PAZ |
 | `reminders` | Composizione del testo dal template (`{nome}`, `{giorno}`, `{data}`, `{ora}`); URL `wa.me`. | RF-PRO-01 |
 | `security` | Regole sul codice (lunghezza, PIN banali, lista di password comuni); calcolo del ritardo dopo i tentativi errati. | RF-ACC-01/02 |
 
-**Riconciliazione dell'anticipo** (decisione chiave): invece di gestire a mano ogni caso (nuova seduta nel ciclo, eliminazione, cambio prezzo, aumento di N, nuovo anticipo), dopo *ogni* modifica che tocca un ciclo il caso d'uso chiama `reconcileSeries(seriesId)`. La funzione è **idempotente**: legge pagamenti e righe del ciclo, calcola con `planSeriesAdvance` la copertura attesa (in ordine di data) e applica la differenza. È un unico punto da testare, con molti casi.
+**Riconciliazione dei pagamenti del piano** (decisione chiave, ADR-14): invece di gestire a mano ogni caso (nuova seduta generata o associata, eliminazione, cambio prezzo, aumento di sedute, riga aggiunta, nuovo anticipo o rata), dopo *ogni* modifica che tocca un piano il caso d'uso chiama `reconcilePlan(planId)`. La funzione è **idempotente**: legge pagamenti e voci del piano, calcola con `planCoverage` la copertura attesa (voci in ordine di data, pagamenti in ordine di incasso) e applica la differenza. Lo stato delle rate si deriva dalla stessa copertura. È un unico punto da testare, con molti casi.
 
 ## 7. Livello dati (`src/data`)
 
@@ -188,7 +193,7 @@ Funzioni **pure e deterministiche**: ricevono dati e restituiscono risultati, se
 - Prima di migrare, se `user_version` < ultima disponibile, viene creato un **backup locale pre-migrazione** (RNF-BAK-08).
 
 ### 7.3 Repository e query reattive
-- Un repository per area (`appointments`, `patients`, `series`, `payments`, `reports`, `settings`, `backupLog`).
+- Un repository per area (`appointments`, `patients`, `plans`, `payments`, `documents`, `reports`, `settings`, `backupLog`, `backupBlobs`).
 - Letture reattive con `useLiveQuery` di Drizzle, che si aggiornano quando cambiano le tabelle interessate. Le query del calendario caricano **solo la finestra visibile ± 1 periodo** (RNF-PERF-06).
 - Le query dei resoconti sono **aggregazioni SQL** (`GROUP BY` per paziente, settimana o mese) sui confini locali convertiti in UTC dal modulo `time`. Le definizioni (cosa è una visita, cosa è incassato) sono quelle del dominio, verificate dai test di integrazione con un dataset di controllo.
 - Ricerca pazienti: `search_key` normalizzato + `LIKE` per ogni parola, con indice; obiettivo < 100 ms su 2.000 pazienti. Se non basta, FTS5 🧪 (da verificare che sia incluso nella build SQLCipher).
@@ -206,7 +211,7 @@ sequenceDiagram
     UI->>UC: deleteAppointment(id)
     UC->>DB: BEGIN, legge seduta, righe, ripartizioni
     UC->>DB: elimina righe, ripartizioni e appuntamento
-    UC->>DOM: reconcileSeries per ogni ciclo coinvolto
+    UC->>DOM: reconcilePlan per ogni piano coinvolto
     DOM-->>UC: piano di ripartizioni
     UC->>DB: applica il piano, COMMIT
     UC->>FX: rischedula i promemoria di domani
@@ -231,6 +236,7 @@ flowchart TB
     F --> DRIVE
 ```
 
+- **Recupero dell'accesso (v0.3, ADR-20)**: niente codice di recupero. Il caso d'uso `resetCodeWithDeviceAuth` chiede la biometria o la credenziale del dispositivo (`LocalAuthentication.authenticateAsync` con `disableDeviceFallback: false`), crea un backup locale di sicurezza, imposta il nuovo codice (nuovo verificatore e nuova chiave del backup, `key_generation + 1`) e lancia un backup su Drive; `wipeAndImport` cancella DB, vault e chiavi e apre l'importazione. La chiave del DB non cambia.
 - **`keyring`** (`infra/security`): unico modulo che legge e scrive il secure storage. Le voci sono `db_key`, `code_verifier` (con salt e parametri), `backup_key` (con `salt_b`, parametri e `key_generation`).
 - **Cambio del codice** (RF-ACC-04): verifica del codice attuale → nuovo verificatore → nuova `backup_key` con un nuovo `salt_b` → `key_generation + 1` → backup immediato. La chiave del DB non cambia.
 - **Primo ripristino**: dopo la decifratura con il codice inserito, verificatore e `backup_key` si ricalcolano da quel codice, così il codice del backup diventa quello dell'app (RF-BAK-04 CA6). Viene generata una nuova chiave del DB.
@@ -246,7 +252,30 @@ flowchart TB
 ### 8.3 Altre misure
 Niente `FLAG_SECURE` (screenshot consentiti); `allowBackup=false`; nessun SDK di analytics; log locali senza dati personali (§12); file temporanei di export e backup nella cache, cancellati dopo l'uso e all'avvio.
 
+## 8b. Cartella clinica (vault dei documenti)
+
+```mermaid
+flowchart LR
+    CAM[expo-camera<br/>scatto nell'app] --> PROC
+    PICK[expo-document-picker<br/>PDF e immagini] --> PROC
+    PROC[Elaborazione<br/>ridimensiona, ricodifica, via EXIF] --> ENC[AES-256-GCM<br/>chiave casuale per file]
+    ENC --> VAULT[(vault/<br/>file cifrati con nome casuale)]
+    ENC --> ROW[(DB SQLCipher<br/>riga document con chiave e nonce)]
+    VAULT --> VIEW[Visualizzatore interno<br/>immagini e PDF in memoria]
+    ROW --> VIEW
+    VAULT --> BLOB[Backup: blob per hash<br/>caricati una volta]
+    ROW --> MAN[Backup: manifesto cifrato]
+```
+
+- **`infra/vault`**: scrittura in due tempi (temporaneo → rinomina → riga nel DB), lettura e decifratura, eliminazione, **pulizia all'avvio** (orfani e righe con file mancante), elenco dei blob per il backup.
+- **`application/documents`**: casi d'uso `addDocument`, `updateDocument`, `trashDocument`, `restoreDocument`, `purgeTrash`, `shareDocument`, `exportPatientRecord`; ognuno registra l'evento in `document_event` (Could).
+- **Protezione delle schermate**: un hook `useSecureScreen()` attiva `FLAG_SECURE` (Android) e la copertura in background (iOS) solo mentre una schermata della cartella è montata (RNF-SEC-06, A-43). Il `SessionGate` chiude il visualizzatore e rilascia i dati decifrati al blocco.
+- **Memoria**: i file fino a 25 MB si decifrano in un'unica passata; oltre i 5 MB lo spike C/F verifica i tempi e decide se cifrare a blocchi.
+
 ## 9. Backup e ripristino
+
+
+> **v0.2 (documenti):** il backup diventa **manifesto + blob** (ADR-17). `runBackup` carica prima i blob mancanti (confronto con `backup_blob`, upload *resumable*, ripresa dopo un'interruzione), poi il manifesto; la pulizia elimina i manifesti oltre K e i blob non più citati. `restoreBackup` scarica i blob citati dal manifesto, ne verifica l'hash e li mette in un vault temporaneo che sostituisce quello attuale insieme al DB (§9.4).
 
 ### 9.1 Componenti
 | Componente | Responsabilità |
@@ -311,7 +340,7 @@ flowchart LR
 - **Vista mese**: una query aggregata (conteggio per giorno + i primi 3 nomi), non il caricamento di tutti gli eventi.
 
 ### 10.2 Pannello nuovo appuntamento
-Su tablet è un pannello laterale, su telefono un bottom sheet. Stato del modulo in react-hook-form con le righe di trattamento (`useFieldArray`). Le proposte (trattamento recente, prezzo dal listino, cicli attivi del paziente, "aggiungi anche il secondo ciclo") vengono da una query `usePatientBookingContext(patientId)`. Il salvataggio chiama `createAppointment`, che in una transazione crea appuntamento e righe ed esegue `reconcileSeries` sui cicli coinvolti.
+Su tablet è un pannello laterale, su telefono un bottom sheet. Stato del modulo in react-hook-form con le righe di trattamento (`useFieldArray`). Le proposte (trattamento recente, prezzo dal listino, righe dei piani attivi del paziente con il prezzo concordato, "aggiungi anche la seconda riga") vengono da una query `usePatientBookingContext(patientId)`. Il salvataggio chiama `createAppointment`, che in una transazione crea appuntamento e righe ed esegue `reconcilePlan` sui piani coinvolti.
 
 ## 11. Navigazione, layout e altri moduli
 
@@ -319,9 +348,14 @@ Su tablet è un pannello laterale, su telefono un bottom sheet. Stato del modulo
 | Route | Schermata | Note |
 |---|---|---|
 | `(lock)/welcome`, `(lock)/setup-code`, `(lock)/restore`, `(lock)/unlock` | Primo avvio, codice, ripristino, sblocco | Unica parte accessibile da bloccata. |
-| `(main)/calendar` | Calendario (giorno, settimana, mese) | Schermata iniziale; dettaglio nel pannello destro su tablet. |
+| `(main)/index` | **Home** (mockup `Main`): prossimo appuntamento, agenda di oggi, incassi del mese, stato del backup | Schermata iniziale dopo lo sblocco (RF-HOM-01). |
+| `(main)/calendar` | Calendario (giorno, settimana, mese) | Dettaglio nel pannello destro su tablet. |
 | `(main)/patients`, `(main)/patients/[id]` | Elenco, scheda e resoconto | Master-detail su tablet. |
-| `(main)/series/[id]` | Dettaglio del ciclo, anticipo, aumento delle sedute | |
+| `(main)/plans/[id]` | Dettaglio del piano: righe, avanzamento, generazione delle sedute, anticipi e rate | |
+| `(main)/plans/new` | Nuovo piano (righe, frequenza, modalità di pagamento, rate) | |
+| `(main)/patients/[id]/records` | Cartella clinica del paziente | Blocco degli screenshot (RNF-SEC-06) |
+| `(main)/patients/[id]/records/[docId]` | Visualizzatore protetto | Blocco degli screenshot |
+| `(main)/capture` | Fotocamera per i documenti (modale) | Nessun salvataggio in galleria |
 | `(main)/reports/{week,month,year,due}` | Resoconti e da incassare | |
 | `(main)/reports/export` | Export Excel mensile | |
 | `(main)/reminders` | Promemoria di domani | Aperta anche dalla notifica (deep link). |
@@ -340,7 +374,7 @@ Breakpoint sulla larghezza: < 600 dp → telefono (tab in basso, dettaglio a sch
 `exportMonthlyPayments(month)`: query dei pagamenti con `paid_on` nel mese (cognome, nome, importo), ordinati per data; costruzione del foglio con celle numeriche in formato euro e riga del totale; scrittura in cache; condivisione con `expo-sharing`; pulizia del file.
 
 ## 12. Errori, log e osservabilità
-- I casi d'uso restituiscono `Result<T, DomainError>` con codici tipizzati (es. `SERIES_COUNT_BELOW_USED`, `DRIVE_AUTH_EXPIRED`). La UI li traduce in messaggi italiani da `i18n/it.ts`.
+- I casi d'uso restituiscono `Result<T, DomainError>` con codici tipizzati (es. `PLAN_LINE_BELOW_USED`, `DRIVE_AUTH_EXPIRED`). La UI li traduce in messaggi italiani da `i18n/it.ts`.
 - Un ErrorBoundary globale mostra "Si è verificato un errore" con "Riprova" e non perde i dati, perché sono già nel DB.
 - **Log locale** a buffer circolare (ultime 500 righe, solo eventi tecnici: nessun nome, telefono o importo), consultabile da Impostazioni → Info, per l'assistenza. Nessun invio remoto (RNF-SEC-07/08).
 
@@ -348,16 +382,16 @@ Breakpoint sulla larghezza: < 600 dp → telefono (tab in basso, dettaglio a sch
 
 | Livello | Strumento | Cosa copre | Obiettivo |
 |---|---|---|---|
-| Unit (dominio) | Jest | `allocation`/`reconcileSeries`, `series`, `calendarLayout`, `time` (ora legale, confini di settimana e mese), `money`, `patients`, `reminders`, regole sul codice | ≥ 90% delle righe del dominio; test a tabella e *property-based* (`fast-check`) per ripartizioni e layout. |
+| Unit (dominio) | Jest | `allocation`/`reconcilePlan`, `plans`, `installments`, `generatePlanSessions` (ora legale, righe che finiscono in tempi diversi), `calendarLayout`, `time` (ora legale, confini di settimana e mese), `money`, `patients`, `reminders`, regole sul codice | ≥ 90% delle righe del dominio; test a tabella e *property-based* (`fast-check`) per ripartizioni e layout. |
 | Integrazione (dati) | Jest + `node:sqlite` (tramite un adattatore per il driver Drizzle sincrono) + Drizzle (stesso schema e stesse migrazioni SQL) | Migrazioni da ogni versione, vincoli, query dei resoconti su un dataset di controllo, casi d'uso completi con transazioni, serializer del backup (andata e ritorno) | Ogni caso d'uso ha almeno un test. SQLCipher non è presente in Node: la cifratura si verifica nei test sul dispositivo. ⚠️ AR-04 |
 | Componenti | React Native Testing Library | Pannello nuovo appuntamento, modulo pagamento, schermata di sblocco | Flussi principali e stati di errore. |
-| End-to-end | Maestro su emulatore e tablet reale | Configurazione → sblocco → nuovo paziente → appuntamento → svolto → segna pagato → resoconto; ciclo con anticipo; eliminazione con Annulla | Prima di ogni APK. |
+| End-to-end | Maestro su emulatore e tablet reale | Configurazione → sblocco → nuovo paziente → appuntamento → svolto → segna pagato → resoconto; piano a rate con generazione delle sedute; documento da fotocamera e riapertura; eliminazione con Annulla | Prima di ogni rilascio (APK di test e build per Google Play). |
 | Manuali (checklist) | Tablet reale | Drag & drop a 60 fps, backup e ripristino reali su Drive, reinstallazione, cambio del codice, biometria | Prima di ogni milestone. |
 | Prestazioni | Script con dataset sintetico di 5 anni | Budget di RNF-PERF | M2, M6, M7. |
 
 ## 14. Build, CI e rilascio
 - **CI (GitHub Actions)** su ogni push: `tsc --noEmit`, ESLint (con le regole di confine), Prettier, test unit e di integrazione, controllo che le migrazioni già rilasciate non siano cambiate.
-- **Build**: `eas build --profile preview --platform android`, avviata a mano o da un tag `vX.Y.Z`; APK distribuito con il link EAS. `versionCode` automatico; `runtimeVersion` con policy `fingerprint`.
+- **Build**: `eas build --profile preview --platform android` per gli APK di test; `eas build --profile production` + `eas submit` per Google Play (traccia interna, poi produzione), da un tag `vX.Y.Z`. `versionCode` automatico; `runtimeVersion` con policy `fingerprint`.
 - **Rilascio**: changelog in italiano; prima di installare un aggiornamento, l'app propone un backup se l'ultimo ha più di 24 ore (ADR-09).
 - **Segreti**: nessun segreto nel repo. Il client ID OAuth non è un segreto, ma sta comunque in `app.config.ts` tramite variabili d'ambiente EAS. Il keystore resta in EAS, con una copia offline (R-08).
 
@@ -380,6 +414,8 @@ Breakpoint sulla larghezza: < 600 dp → telefono (tab in basso, dettaglio a sch
 | C — Crittografia | KDF e AES-GCM con prestazioni accettabili? | KDF ≈ 1 s con parametri robusti; AES-GCM di 5 MB < 1 s; vettori di test superati. | Libreria in JS puro con parametri ridotti (documentati). |
 | D — Google Drive | `drive.file` funziona per mesi, anche dopo una reinstallazione? | Caricamento e download; rinnovo del token; file visibili dopo la reinstallazione con lo stesso client; app OAuth in produzione senza verifica onerosa. | Google Picker per riaprire i file; nel caso peggiore backup solo su file (RF-BAK-03). |
 | E — Background | Il job di backup gira con il dispositivo bloccato? | Lettura della chiave con `AFTER_FIRST_UNLOCK` ed esecuzione documentata. | Solo backup dopo lo sblocco (già sufficiente). |
+| F — Documenti *(prima di M6)* | Fotocamera, ricodifica e visualizzatore PDF interno rispettano RNF-SEC-14? | Criteri ADR-18: niente nella galleria, EXIF assenti, PDF di 10 MB < 2 s, nessun file in chiaro in cache, `FLAG_SECURE` per schermata. | `expo-image-picker`; WebView con pdf.js al posto di `react-native-pdf`. |
+| G — Backup incrementale *(in M3)* | Il formato manifesto + blob regge 2 GB di documenti? | 2.000 blob caricati e ripresi dopo un'interruzione; un secondo backup carica solo i nuovi; ripristino completo verificato con gli hash. | Caricamento in lotti e notifica di avanzamento; nel caso peggiore, documenti esclusi dal backup automatico e solo manuali. |
 
 ## 17. Assunzioni architetturali e decisioni aperte
 

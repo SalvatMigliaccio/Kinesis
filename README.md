@@ -1,8 +1,8 @@
 # Kinesis
 
-Gestionale per una fisioterapista: agenda, pazienti, cicli di sedute e incassi. App Expo / React Native, dati solo sul dispositivo, cifrati con SQLCipher; backup cifrato su Google Drive.
+Gestionale per singoli professionisti (fisioterapisti, medici, psicologi, nutrizionisti, osteopati…): agenda, pazienti, percorsi, cartella clinica e incassi. App Expo / React Native, dati solo sul dispositivo, cifrati con SQLCipher; backup cifrato su Google Drive.
 
-- Requisiti e architettura: [`docs/`](docs/) (da [01](docs/01-visione-e-scope.md) a [09](docs/09-architettura.md))
+- Requisiti e architettura: [`docs/`](docs/) (da [01](docs/01-visione-e-scope.md) a [10](docs/10-revisione-mockup.md)); mockup grafici in [`docs/mockup/`](docs/mockup/)
 - Stato attuale: **M0, fondamenta e spike** ([08-roadmap.md](docs/08-roadmap.md))
 
 ## Comandi

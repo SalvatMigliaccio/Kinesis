@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Kinesis – Home smartphone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0B57D0}a:hover{color:#0842A0}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; background: #F0F5FE; color: #1F1F1F; overflow: hidden; position: relative">
+<div style="flex: 1; min-height: 0; padding: 18px 16px 0; display: flex; flex-direction: column; gap: 14px">
+<header style="display: flex; align-items: center; gap: 10px">
+<div style="width: 36px; height: 36px; border-radius: 11px; background: #1A73E8; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg></div>
+<span style="font-size: 19px; font-weight: 700">Kinesis</span>
+<button type="button" aria-label="Cerca paziente" style="margin-left: auto; width: 44px; height: 44px; border-radius: 22px; border: 0; background: #FFFFFF; color: #3C4043; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+</header>
+
+<section aria-label="Data e ora" style="display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 20px; background: #FFFFFF">
+<span style="font-size: 48px; line-height: 1; font-weight: 700; color: #0B57D0; letter-spacing: -0.03em">{{dayNum}}</span>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 15px; font-weight: 600; text-transform: capitalize">{{weekday}}</span>
+<span style="font-size: 13px; color: #5F6368; text-transform: capitalize">{{monthYear}}</span>
+</div>
+<span style="margin-left: auto; padding: 6px 12px; border-radius: 14px; background: #F0F5FE; font-size: 17px; font-weight: 600">{{time}}</span>
+</section>
+
+<section aria-label="Prossimo appuntamento" style="border-radius: 22px; background: #0B57D0; color: #FFFFFF; padding: 18px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #D3E3FD">Prossimo · tra 29 minuti</span>
+<span style="font-size: 28px; font-weight: 700; letter-spacing: -0.02em">10:00 – 10:45</span>
+<span style="font-size: 17px; font-weight: 600">Marco Esposito</span>
+<span style="font-size: 13px; color: #D3E3FD">Tecarterapia · seduta 4 di 10</span>
+<div style="display: flex; gap: 8px; margin-top: 10px">
+<a href="#" style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; height: 44px; border-radius: 22px; background: #FFFFFF; color: #0B57D0; font-size: 14px; font-weight: 600; text-decoration: none">Promemoria</a>
+<a href="#" style="flex: 1; display: flex; align-items: center; justify-content: center; height: 44px; border-radius: 22px; border: 1px solid #A8C7FA; color: #FFFFFF; font-size: 14px; font-weight: 600; text-decoration: none">Scheda</a>
+</div>
+</section>
+
+<section aria-label="Agenda di oggi" style="border-radius: 22px; background: #FFFFFF; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Oggi · 6 appuntamenti</h2>
+<a href="#" style="font-size: 13px; font-weight: 600; text-decoration: none">Tutti</a>
+</div>
+<sc-for list="{{agenda}}" as="a" hint-placeholder-count="4">
+<div style="display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid #EEF1F5">
+<span style="width: 42px; font-size: 13px; font-weight: 600; color: #3C4043">{{a.time}}</span>
+<span style="width: 8px; height: 8px; border-radius: 4px; background: {{a.dot}}"></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+<span style="font-size: 14px; font-weight: 600">{{a.name}}</span>
+<span style="font-size: 12px; color: #5F6368">{{a.service}}</span>
+</div>
+<span style="font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 10px; background: {{a.chipBg}}; color: {{a.chipFg}}">{{a.status}}</span>
+</div>
+</sc-for>
+</section>
+
+<section aria-label="Incassi del mese" style="display: flex; gap: 10px">
+<div style="flex: 1; padding: 12px 14px; border-radius: 18px; background: #FFFFFF; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12px; color: #5F6368">Incassato nov.</span><span style="font-size: 19px; font-weight: 700; color: #0B57D0">€ 2.340</span></div>
+<div style="flex: 1; padding: 12px 14px; border-radius: 18px; background: #FFFFFF; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12px; color: #5F6368">Da incassare</span><span style="font-size: 19px; font-weight: 700">€ 180</span></div>
+</section>
+</div>
+
+<a href="#" aria-label="Nuovo appuntamento" style="position: absolute; right: 16px; bottom: 92px; width: 56px; height: 56px; border-radius: 18px; background: #D3E3FD; color: #0B57D0; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(60,64,67,.3)"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></a>
+
+<nav aria-label="Menu principale" style="height: 76px; flex-shrink: 0; background: #FFFFFF; border-top: 1px solid #E1E7F0; display: flex; align-items: center; justify-content: space-around; padding: 0 6px">
+<a href="#" aria-current="page" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #0B57D0; font-size: 11px; font-weight: 600; text-decoration: none"><span style="width: 56px; height: 30px; border-radius: 15px; background: #D3E3FD; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></span>Home</a>
+<a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #3C4043; font-size: 11px; font-weight: 500; text-decoration: none"><span style="width: 56px; height: 30px; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>Calendario</a>
+<a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #3C4043; font-size: 11px; font-weight: 500; text-decoration: none"><span style="width: 56px; height: 30px; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7"/></svg></span>Pazienti</a>
+<a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #3C4043; font-size: 11px; font-weight: 500; text-decoration: none"><span style="width: 56px; height: 30px; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg></span>Prestazioni</a>
+<a href="#" style="display: flex; flex-direction: column; align-items: center; gap: 4px; color: #3C4043; font-size: 11px; font-weight: 500; text-decoration: none"><span style="width: 56px; height: 30px; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V11M11 20V5M17 20v-7M3 20h18"/></svg></span>Report</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  componentDidMount() { this.t = setInterval(() => this.forceUpdate(), 30000); }
+  componentWillUnmount() { clearInterval(this.t); }
+  renderVals() {
+    const d = new Date();
+    const grey = { chipBg: '#E8EAED', chipFg: '#3C4043' };
+    return {
+      weekday: d.toLocaleDateString('it-IT', { weekday: 'long' }),
+      dayNum: d.getDate(),
+      monthYear: d.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }),
+      time: d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }),
+      agenda: [
+        { time: '09:15', name: 'Paolo Ferrara', service: 'Rieducazione motoria', status: 'Da incassare', chipBg: '#FEF7E0', chipFg: '#8A4B00', dot: '#1A73E8' },
+        { time: '10:00', name: 'Marco Esposito', service: 'Tecarterapia', status: 'Prossimo', chipBg: '#D3E3FD', chipFg: '#0B57D0', dot: '#0B57D0' },
+        { time: '11:00', name: 'Giulia Russo', service: 'Massoterapia', status: 'Programmato', ...grey, dot: '#8AB4F8' },
+        { time: '15:00', name: 'Antonio De Luca', service: 'Kinesiterapia', status: 'Programmato', ...grey, dot: '#1A73E8' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

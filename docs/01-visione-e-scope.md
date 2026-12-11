@@ -1,14 +1,15 @@
 # 01 — Visione e scope
 
-> Progetto: **Kinesis** (nome di lavoro) — gestionale per fisioterapista libera professionista
-> Stato documento: bozza v0.4 — 26/11/2026
+> Progetto: **Kinesis** (nome di lavoro) — gestionale per **singoli professionisti** che lavorano da soli (fisioterapisti, medici, psicologi, nutrizionisti, osteopati…). Il primo utente di riferimento è una fisioterapista: negli esempi di questi documenti "la fisioterapista" sta per "il professionista".
+> Stato documento: bozza v0.9 — 11/12/2026 (vendita solo su Google Play a 5–10 €)
 > Convenzione: i punti marcati **⚠️ ASSUNZIONE A-xx** sono ipotesi non ancora confermate. L'elenco completo è in [07-rischi-e-domande-aperte.md](07-rischi-e-domande-aperte.md).
 
 ## 1. Problema
 
-La fisioterapista lavora da sola e oggi gestisce **a mano** agenda, pazienti e incassi. Da questo derivano:
+Un professionista che lavora da solo (nel caso di partenza, una fisioterapista) oggi gestisce **a mano** agenda, pazienti e incassi. Da questo derivano:
 
-- difficoltà a vedere a colpo d'occhio gli slot liberi e a pianificare cicli di sedute;
+- difficoltà a vedere a colpo d'occhio gli slot liberi e a pianificare i trattamenti (quante sedute, a che prezzo concordato, come vengono pagate);
+- referti, prescrizioni e consensi dei pazienti su carta o sparsi nella galleria del telefono;
 - difficoltà a sapere quante sedute di un ciclo ha fatto o deve ancora fare ogni paziente;
 - nessuna visione affidabile di quanto ha incassato e di quanto le devono i pazienti;
 - lavoro manuale per preparare i dati per il commercialista;
@@ -16,12 +17,12 @@ La fisioterapista lavora da sola e oggi gestisce **a mano** agenda, pazienti e i
 
 ## 2. Obiettivo
 
-Un'app per **tablet Android** (poi iOS, e anche smartphone), con un'unica codebase, che permetta di:
+Un'app per **tablet e smartphone Android**, **venduta su Google Play** (acquisto una tantum, 5–10 €), con una codebase che resta compatibile con iOS per il futuro, che permetta di:
 
 1. gestire l'agenda in modo simile a Google Calendar (si tocca il calendario, si scelgono paziente e durata), ottimizzata per il tablet in orizzontale;
 2. tenere l'anagrafica amministrativa dei pazienti;
 3. registrare gli incassi (l'app **non** elabora pagamenti) e sapere sempre quanto resta da incassare;
-4. produrre resoconti settimanali, mensili e per paziente, e un file Excel per il commercialista;
+4. produrre resoconti settimanali, mensili, trimestrali, annuali e per paziente, ed esportare gli incassi in Excel, CSV o PDF per il commercialista;
 5. inviare promemoria tramite WhatsApp con un tocco, senza invii automatici.
 
 Tutti i dati restano **sul dispositivo**, cifrati e protetti da PIN o password e biometria. Non esiste un server nostro: l'unica copia esterna è il **backup cifrato** che l'app carica automaticamente sul **Google Drive** della fisioterapista.
@@ -30,10 +31,13 @@ Tutti i dati restano **sul dispositivo**, cifrati e protetti da PIN o password e
 
 | Aspetto | Descrizione |
 |---|---|
-| Utente | Un'unica utente: la fisioterapista. **L'app è solo per lei**: i pazienti non la usano e non vi accedono in nessun modo. |
+| Utente | **Un solo professionista per installazione** (C-05: app generica per singoli professionisti): fisioterapista, medico, psicologo, nutrizionista, osteopata o altro. **L'app è solo sua**: pazienti o clienti non la usano e non vi accedono in nessun modo. Nessuno studio con più professionisti o segreteria. |
+| Adattamento alla professione | Al primo avvio si sceglie il **tipo di studio**, che propone un elenco di prestazioni di partenza (tutto modificabile) e come chiamare le persone seguite: **Pazienti**, **Clienti** o **Assistiti** (RF-IMP-09). |
 | Competenza tecnica | Utente di smartphone, non tecnica. Usa WhatsApp e Google Drive. ⚠️ **ASSUNZIONE A-15**: usa già Google Drive o un'alternativa per i file. |
 | Dispositivo | Tablet Android, usato soprattutto **in orizzontale**, in studio. Nessun modello specifico (D-08): l'app deve funzionare su qualsiasi tablet Android recente supportato da Expo. |
 | Momento d'uso | Tra una seduta e l'altra, spesso con poco tempo e talvolta con il paziente presente: le azioni frequenti devono essere rapide e non mostrare dati di altri pazienti più del necessario. |
+| Distribuzione | **Google Play**, a pagamento. Nessun account, nessun server, nessun abbonamento (RNF-DIS). iOS fuori dall'MVP. |
+| Assistenza | Ogni professionista è autonomo: se dimentica il codice ne sceglie uno nuovo dopo la biometria o lo sblocco del tablet, senza perdere i dati; sposta i dati scaricando un backup e importandolo su un altro dispositivo (RF-ACC-05, RF-BAK-03, RF-BAK-04). Lo sviluppatore non ha mai accesso ai dati. |
 | Connettività | Non garantita: l'app deve funzionare sempre senza rete. La rete serve solo per il backup su Google Drive e per aprire WhatsApp. |
 
 ## 4. Metriche di successo (MVP)
@@ -55,14 +59,15 @@ Tutti i dati restano **sul dispositivo**, cifrati e protetti da PIN o password e
 - Calendario stile Google Calendar: viste giorno, settimana e mese; creazione toccando il calendario con scelta di paziente, trattamento e durata; **appuntamenti sovrapposti ammessi** (mostrati affiancati); **drag & drop** per spostare e ridimensionare; stati e colori. Nessun orario di lavoro da configurare.
 - Pagina **Trattamenti** (listino) compilata dalla fisioterapista: nome, prezzo, durata abituale, colore.
 - **Prezzo modificabile** nella singola seduta.
-- **Cicli di sedute**: numero di sedute previste per paziente, conteggio di svolte, prenotate e da prenotare, numero **sempre aumentabile**, pagamento anticipato legato al ciclo.
+- **Piani di trattamento** (sostituiscono i cicli): righe con prestazione, numero di sedute e **prezzo concordato**; frequenza settimanale; modalità di pagamento **a seduta, anticipata o a rate**; **generazione degli appuntamenti** in calendario; avanzamento in sedute svolte e importo pagato rispetto al totale; sedute sempre aumentabili.
+- **Cartella clinica** del paziente: allegati PDF e immagini da file o fotocamera, classificati per tipo (referto, immagine, prescrizione, consenso), **cifrati** sul dispositivo e inclusi nel backup.
 - Registrazione dei pagamenti per seduta (un pagamento può coprire più sedute; una seduta può essere saldata in più volte), metodo **contanti o carta**.
 - Scheda e resoconto del paziente con storico, visite, totale versato e da incassare.
-- **Resoconti settimanale e mensile** (visite svolte, totale incassato, dettaglio per paziente), elenco da incassare (comprese le sedute future), **export Excel** per il commercialista (pagamenti del mese: nome e importo).
+- **Resoconti settimanale, mensile, trimestrale (T1–T4) e annuale** (visite svolte, totale incassato, dettaglio per paziente), elenco da incassare (comprese le sedute future e le rate scadute), **export Excel** per il commercialista (pagamenti del mese o del trimestre: nome e importo).
 - **Promemoria WhatsApp del giorno prima**, con una lista degli appuntamenti di domani.
 - Promemoria via WhatsApp con un messaggio precompilato.
 - Sicurezza: sblocco con **PIN o password** e **biometria**, blocco automatico, database cifrato. Screenshot consentiti.
-- **Backup cifrato automatico su Google Drive** (settimanale o mensile), backup manuale, ripristino completo anche su un nuovo dispositivo, avviso di backup scaduto.
+- **Backup cifrato automatico su Google Drive** (settimanale o mensile), **documenti della cartella compresi** (incrementale), backup manuale, ripristino completo anche su un nuovo dispositivo, avviso di backup scaduto.
 
 ## 6. Fuori scope (MVP)
 
@@ -70,9 +75,9 @@ Tutti i dati restano **sul dispositivo**, cifrati e protetti da PIN o password e
 - Sincronizzazione cloud o tra dispositivi (Google Drive serve **solo** per il backup; il cambio dispositivo avviene tramite ripristino).
 - Orari di lavoro, disponibilità, sedi o visite a domicilio (D-01, D-16).
 - Area pazienti e **prenotazione autonoma** da parte dei pazienti: l'app è **solo per la fisioterapista**.
-- Cartella clinica e qualsiasi nota clinica.
+- ~~Cartella clinica~~ → **in scope dalla v0.5**, limitata agli **allegati**. Restano fuori: diario clinico e note cliniche testuali, valutazioni strutturate, firma dei consensi sul tablet (D-24).
 - Fatturazione elettronica, ricevute, invio al Sistema Tessera Sanitaria, numerazione di documenti fiscali.
-- Pacchetti prepagati a prezzo forfettario (decisione: i pagamenti sono solo per seduta).
+- Pacchetti a prezzo forfettario **slegato dalle sedute**: dalla v0.5 il prezzo si concorda **per riga del piano** (sedute × prezzo concordato) e il pagamento può essere anticipato o a rate.
 - Importazione di dati esistenti: si parte da zero (D-14).
 - Pagamenti online o integrazione con POS.
 - Notifiche push o invii automatici ai pazienti.
@@ -86,11 +91,18 @@ Tutti i dati restano **sul dispositivo**, cifrati e protetti da PIN o password e
 | **Paziente** | Persona che riceve trattamenti. Esiste solo come anagrafica amministrativa gestita dalla professionista. |
 | **Appuntamento / Seduta** | Uno slot in agenda assegnato a un paziente per un tipo di trattamento. In questo documento i due termini sono sinonimi. |
 | **Trattamento (listino)** | Voce compilata dalla fisioterapista (es. "Seduta fisioterapia", "Massoterapia") con prezzo, durata abituale e colore. |
-| **Ciclo di sedute** | Piano di N sedute previste per un paziente. Gli appuntamenti vengono associati al ciclo; l'app conta svolte, prenotate e da prenotare. N si può sempre aumentare. **Non** ha un prezzo proprio. |
-| **Anticipo del ciclo** | Pagamento versato in anticipo e legato a un ciclo, che copre automaticamente le sedute del ciclo. |
+| **Percorso (piano di trattamento)** | Nell'interfaccia si chiama **Percorso** (mockup). Programma di terapia di un paziente: una o più **righe**, una frequenza settimanale e una modalità di pagamento. Può generare gli appuntamenti. Sostituisce il "ciclo di sedute" della v0.4. |
+| **Riga del percorso** | Una prestazione del percorso con il suo **numero di appuntamenti** e il suo **prezzo unitario concordato**. Il numero si può sempre aumentare. Le righe si prenotano in ordine. |
+| **Home** | Schermata iniziale: prossimo appuntamento, agenda di oggi, incassi del mese, stato del backup. |
+| **Prestazione** | Voce del listino (Visita, Seduta, Controllo, Online) con durata, prezzo e colore. |
+| **Modalità di pagamento** | *A seduta* (ogni seduta si paga a sé), *anticipata* (il piano si paga prima) o *a rate* (il totale del piano si divide in rate con scadenza). |
+| **Rata** | Quota del totale di un piano con una data di scadenza; è *pagata*, *parziale*, *da pagare* o *scaduta*. |
+| **Cartella clinica** | Insieme dei documenti allegati a un paziente. |
+| **Documento** | File PDF o immagine della cartella clinica, di tipo *referto*, *immagine*, *prescrizione* o *consenso*, conservato cifrato. |
+| **Trimestre** | T1 gennaio–marzo, T2 aprile–giugno, T3 luglio–settembre, T4 ottobre–dicembre. |
 | **Visita** | Seduta in stato Svolto; è l'unità contata nei resoconti. |
 | **Stato dell'appuntamento** | *Programmato* o *Svolto*. Una seduta disdetta o saltata si **elimina** dal calendario. |
-| **Trattamento nella seduta** | Una seduta può contenere più trattamenti, ognuno con il suo prezzo e il suo ciclo (es. due cicli fatti nello stesso appuntamento). |
+| **Voce della seduta** | Una seduta può contenere più prestazioni, ognuna con il suo prezzo e, se c'è, la sua riga di piano (es. due piani fatti nello stesso appuntamento). |
 | **Prezzo della seduta (importo dovuto)** | Quanto il paziente deve per una seduta. Viene proposto dal listino ed è modificabile nell'evento. Dipende dallo stato (vedi le regole in 04). |
 | **Pagamento / Incasso** | Registrazione di denaro effettivamente ricevuto, con data di incasso, importo e metodo. L'app non elabora pagamenti. |
 | **Allocazione** | Quota di un pagamento attribuita a una seduta specifica. Un pagamento può essere allocato su più sedute. |
