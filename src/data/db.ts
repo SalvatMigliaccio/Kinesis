@@ -4,6 +4,7 @@
  */
 import { drizzle, type ExpoSQLiteDatabase } from 'drizzle-orm/expo-sqlite';
 import { deleteDatabaseSync, openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite';
+import { Platform } from 'react-native';
 
 import migrationsBundle from '../../drizzle/migrations';
 import { loadMigrations, type Migration, type SqlExecutor } from './migrator';
@@ -27,6 +28,14 @@ export class SqlCipherUnavailableError extends Error {
     super('SQLCipher non è disponibile in questa build: il database non verrebbe cifrato.');
   }
 }
+
+/**
+ * Anteprima web di sviluppo: sul web non c'è SQLCipher, quindi il database del browser resta
+ * **in chiaro**. Consentito solo con `__DEV__` sul web; su Android/iOS e nelle build di produzione
+ * la mancanza di SQLCipher resta un errore bloccante.
+ */
+export const isWebDevPreview = Platform.OS === 'web' && __DEV__;
+export const WEB_PREVIEW_CIPHER_LABEL = 'nessuna (anteprima web, dati NON cifrati)';
 
 function isHexKey(key: string): boolean {
   return /^[0-9a-f]{64}$/.test(key);
@@ -52,19 +61,23 @@ export function openEncryptedDatabase(hexKey: string, name = DB_NAME): OpenDatab
   const raw = openDatabaseSync(name);
   try {
     const cipher = raw.getFirstSync<{ cipher_version: string }>('PRAGMA cipher_version');
-    if (cipher == null) throw new SqlCipherUnavailableError();
-    raw.execSync(`PRAGMA key = "x'${hexKey}'"`);
-    // Verifica la chiave: su un DB esistente con chiave errata questa lettura fallisce.
-    raw.getFirstSync('SELECT count(*) AS n FROM sqlite_master');
+    if (cipher == null && !isWebDevPreview) throw new SqlCipherUnavailableError();
+    if (cipher != null) {
+      raw.execSync(`PRAGMA key = "x'${hexKey}'"`);
+      // Verifica la chiave: su un DB esistente con chiave errata questa lettura fallisce.
+      raw.getFirstSync('SELECT count(*) AS n FROM sqlite_master');
+    }
     raw.execSync('PRAGMA foreign_keys = ON');
-    raw.execSync('PRAGMA journal_mode = WAL');
-    raw.execSync('PRAGMA synchronous = NORMAL');
-    raw.execSync('PRAGMA busy_timeout = 3000');
+    if (!isWebDevPreview) {
+      raw.execSync('PRAGMA journal_mode = WAL');
+      raw.execSync('PRAGMA synchronous = NORMAL');
+      raw.execSync('PRAGMA busy_timeout = 3000');
+    }
     return {
       raw,
       db: drizzle(raw, { schema }),
       executor: executorFor(raw),
-      cipherVersion: cipher.cipher_version,
+      cipherVersion: cipher?.cipher_version ?? WEB_PREVIEW_CIPHER_LABEL,
     };
   } catch (error) {
     raw.closeSync();

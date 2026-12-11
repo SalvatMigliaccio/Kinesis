@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import { formatEuro, parseEuro, splitEvenly, sum } from './money';
 

@@ -4,7 +4,13 @@
  */
 import { createStore } from 'zustand/vanilla';
 
-import { closeDatabase, migrations, openEncryptedDatabase, type OpenDatabase } from '../data/db';
+import {
+  closeDatabase,
+  isWebDevPreview,
+  migrations,
+  openEncryptedDatabase,
+  type OpenDatabase,
+} from '../data/db';
 import { migrateTo } from '../data/migrator';
 import type { AccessCodeKind, AccessCodeProblem } from '../domain/security';
 import { deviceBiometrics } from '../infra/security/biometrics';
@@ -24,6 +30,9 @@ export interface SessionState {
   lastActivityAt: number;
   lockTimeoutMs: number;
 }
+
+/** Vero nell'anteprima web di sviluppo: dati non cifrati, nessuna biometria. */
+export const webDevPreview = isWebDevPreview;
 
 export const DEFAULT_LOCK_TIMEOUT_MS = 5 * 60_000;
 export const BACKGROUND_GRACE_MS = 30_000;

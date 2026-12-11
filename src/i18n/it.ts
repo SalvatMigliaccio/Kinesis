@@ -38,6 +38,10 @@ export const it = {
     title: 'Si è verificato un errore',
     retry: 'Riprova',
   },
+  webPreview: {
+    banner:
+      'Anteprima web di sviluppo: dati salvati nel browser NON cifrati, niente biometria. Usare solo dati di prova.',
+  },
   home: {
     calendarSpike: 'Spike calendario (B)',
     diagnostics: 'Diagnostica (spike A e C)',

@@ -17,6 +17,14 @@ npx expo start --dev-client
 
 Serve Node ≥ 22.13 (per `node:sqlite` nei test).
 
+## Anteprima nel browser (solo sviluppo)
+
+```sh
+npm run web:preview   # poi apri http://localhost:8082
+```
+
+Avvia Expo sulla porta 8081 e un proxy sulla 8082 che aggiunge gli header COOP/COEP richiesti da `expo-sqlite` sul web. Serve per vedere le schermate al volo, anche dal browser di VS Code. **Limiti:** i dati restano nel browser **non cifrati** (niente SQLCipher), il codice di accesso finisce nel `localStorage`, la biometria non c'è e il calendario può comportarsi diversamente da Android. Usa solo dati di prova; per cifratura, biometria e prestazioni serve la development build.
+
 ## Build (EAS)
 
 L'app usa moduli nativi (SQLCipher, secure storage, biometria), quindi **non funziona in Expo Go**: serve una development build.

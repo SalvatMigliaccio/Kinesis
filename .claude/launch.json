@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "kinesis-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "web:preview"],
+      "port": 8082
+    }
+  ]
+}

@@ -3,9 +3,14 @@
  * nessuna schermata con dati. Gestisce blocco per inattività e dopo il background.
  */
 import { useEffect, useRef, type ReactNode } from 'react';
-import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
 
-import { BACKGROUND_GRACE_MS, session, type SessionState } from '../../application/session';
+import {
+  BACKGROUND_GRACE_MS,
+  session,
+  webDevPreview,
+  type SessionState,
+} from '../../application/session';
 import { it } from '../../i18n/it';
 import { Body, Button, Screen, Title } from '../../ui/components';
 import { colors } from '../../ui/theme';
@@ -16,7 +21,25 @@ import { useSession } from './useSession';
 const selectStatus = (s: SessionState) => s.status;
 const selectError = (s: SessionState) => s.errorMessage;
 
+function WebPreviewBanner() {
+  if (!webDevPreview) return null;
+  return (
+    <View style={styles.banner} accessibilityRole="alert">
+      <Text style={styles.bannerText}>{it.webPreview.banner}</Text>
+    </View>
+  );
+}
+
 export function SessionGate({ children }: { children: ReactNode }) {
+  return (
+    <View style={styles.fill}>
+      <WebPreviewBanner />
+      <GateContent>{children}</GateContent>
+    </View>
+  );
+}
+
+function GateContent({ children }: { children: ReactNode }) {
   const status = useSession(selectStatus);
   const errorMessage = useSession(selectError);
   const backgroundSince = useRef<number | null>(null);
@@ -80,6 +103,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  banner: { backgroundColor: '#FEF7E0', paddingVertical: 6, paddingHorizontal: 16 },
+  bannerText: { color: '#8A4B00', fontSize: 13, fontWeight: '600', textAlign: 'center' },
   center: {
     flex: 1,
     alignItems: 'center',
