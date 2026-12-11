@@ -11,6 +11,8 @@ import {
 } from '../../src/application/patients';
 import {
   completeOnboarding,
+  getCalendarDisplay,
+  saveCalendarDisplay,
   getPersonTerm,
   getProfile,
   isOnboardingDone,
@@ -241,5 +243,19 @@ describe('impostazioni e primo avvio', () => {
     expect(isOnboardingDone(ctx)).toBe(false);
     completeOnboarding(ctx);
     expect(isOnboardingDone(ctx)).toBe(true);
+  });
+});
+
+describe('visualizzazione del calendario', () => {
+  it('salva e rilegge, rifiuta valori non validi', () => {
+    const ctx = context();
+    expect(getCalendarDisplay(ctx).gridStep).toBe(30);
+    const next = { startHour: 8, endHour: 20, hiddenDays: [6, 0, 0], gridStep: 15 as const };
+    expect(saveCalendarDisplay(ctx, next)).toEqual({ ok: true });
+    expect(getCalendarDisplay(ctx)).toEqual({ ...next, hiddenDays: [0, 6] });
+    expect(saveCalendarDisplay(ctx, { ...next, endHour: 7 })).toEqual({
+      ok: false,
+      errors: ['hours_invalid'],
+    });
   });
 });

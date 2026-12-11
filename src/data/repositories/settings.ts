@@ -1,6 +1,7 @@
 /** Impostazioni chiave → valore JSON (docs/04-modello-dati.md §3.14). */
 import { eq } from 'drizzle-orm';
 
+import type { CalendarDisplay } from '../../domain/calendarDisplay';
 import type { PracticeType } from '../../domain/treatments';
 import { setting } from '../schema';
 import type { DbOrTx } from '../types';
@@ -20,6 +21,7 @@ export interface SettingValues {
   profile: Profile;
   onboarding_done: boolean;
   calendar_view: 'day' | 'week' | 'month';
+  calendar_display: Partial<CalendarDisplay>;
 }
 
 export type SettingKey = keyof SettingValues;

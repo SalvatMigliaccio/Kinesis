@@ -212,6 +212,70 @@ export const it = {
     skipServices: 'Le prestazioni si possono aggiungere anche più tardi.',
     pricesMissing: 'Inserisci un prezzo valido per le prestazioni selezionate.',
   },
+  backup: {
+    title: 'Backup',
+    intro:
+      'Il backup è cifrato con il tuo codice di accesso: senza quel codice nessuno può leggerlo. Conservane una copia fuori dal tablet (Google Drive, email, chiavetta).',
+    never: 'Non hai ancora salvato un backup fuori dal tablet.',
+    last: (days: number) =>
+      days === 0
+        ? 'Ultimo backup fuori dal tablet: oggi.'
+        : `Ultimo backup fuori dal tablet: ${days} ${days === 1 ? 'giorno' : 'giorni'} fa.`,
+    homeWarning: {
+      never: 'Non hai ancora un backup: se il tablet si rompe o viene perso, i dati vanno persi.',
+      due: 'È ora di fare il backup settimanale.',
+      overdue: 'Il backup è scaduto da tempo: fanne uno adesso.',
+    },
+    download: 'Scarica backup',
+    downloading: 'Preparo il backup…',
+    downloaded: (name: string) => `Backup pronto: ${name}.`,
+    shareUnavailable: 'La condivisione dei file non è disponibile su questo dispositivo.',
+    driveSoon:
+      'Il backup automatico su Google Drive arriverà con il collegamento all’account Google.',
+    restoreTitle: 'Ripristina da un file',
+    restoreIntro:
+      'Sostituisce tutti i dati di questo tablet con quelli del backup. Prima viene salvata una copia di sicurezza dei dati attuali.',
+    pick: 'Scegli il file di backup',
+    fileInfo: (date: string, app: string) => `Backup del ${date} (app ${app}).`,
+    code: 'Codice con cui è stato fatto il backup',
+    codeHint: 'Se il backup viene da questo tablet, è il codice che usi per sbloccare l’app.',
+    restore: 'Ripristina',
+    restoreConfirm: 'Conferma: sostituisci tutti i dati',
+    restoring: 'Ripristino in corso…',
+    restored: (patients: number, appointments: number) =>
+      `Ripristino completato: ${patients} pazienti e ${appointments} appuntamenti.`,
+    cancel: 'Annulla',
+    errors: {
+      not_a_backup: 'Questo file non è un backup di Kinesis.',
+      format_unsupported: 'Formato del backup non supportato da questa versione dell’app.',
+      schema_newer:
+        'Il backup viene da una versione più recente dell’app: aggiorna Kinesis e riprova.',
+      schema_older: 'Il backup viene da una versione precedente non ancora gestita.',
+      wrong_code_or_corrupted:
+        'Codice errato oppure file danneggiato. I dati attuali non sono stati toccati.',
+      checksum_mismatch: 'Il file è danneggiato. I dati attuali non sono stati toccati.',
+      integrity_failed:
+        'I dati del backup non sono coerenti. I dati attuali non sono stati toccati.',
+      cancelled: '',
+      generic: 'Qualcosa è andato storto. I dati attuali non sono stati toccati.',
+    },
+  },
+  calendarSettings: {
+    title: 'Calendario',
+    hours: 'Fascia oraria evidenziata',
+    hoursHint: 'Le altre ore restano visibili scorrendo, in grigio.',
+    from: 'Dalle (ora)',
+    to: 'Alle (ora)',
+    days: 'Giorni mostrati nella settimana',
+    step: 'Durata delle righe e passo dello spostamento',
+    save: 'Salva',
+    saved: 'Impostazioni del calendario salvate.',
+    errors: {
+      hours_invalid: 'Orari non validi: l’inizio deve venire prima della fine (0–24).',
+      no_days: 'Lascia almeno un giorno visibile.',
+      step_invalid: 'Durata delle righe non valida.',
+    },
+  },
   calendar: {
     views: { day: 'Giorno', week: 'Settimana', month: 'Mese' },
     today: 'Oggi',
@@ -223,6 +287,8 @@ export const it = {
     markedPast: (n: number) =>
       `${n} ${n === 1 ? 'appuntamento segnato svolto' : 'appuntamenti segnati svolti'}.`,
     moved: (when: string) => `Spostato a ${when}`,
+    resized: (min: number) => `Nuova durata: ${min} min`,
+    pickDate: 'Vai a una data',
     doneNotDraggable: 'Gli appuntamenti svolti non si trascinano: usa Modifica.',
     deleted: 'Appuntamento eliminato.',
     deletedPaid: (amount: string) =>
@@ -245,10 +311,15 @@ export const it = {
     quickSave: 'Crea e usa',
     quickDuplicate: 'Esiste già qualcuno con questi dati: sceglilo dall’elenco.',
     treatments: 'Prestazioni',
-    treatmentsHint: 'Tocca per aggiungere o togliere. Il prezzo cambia solo per questa seduta.',
+    treatmentsHint:
+      'Tocca per aggiungere o togliere. Una prestazione aggiunta prende il prezzo del listino; i prezzi cambiano solo per questa seduta.',
     price: (name: string) => `Prezzo ${name}`,
     duration: 'Durata',
     otherDuration: 'Altra durata (minuti)',
+    durationSuggestion: (min: number) =>
+      `La prestazione scelta dura di solito ${min} minuti. Aggiorno anche la durata?`,
+    updateDuration: 'Aggiorna la durata',
+    keepDuration: 'Lascia così',
     date: 'Data',
     time: 'Ora',
     notes: 'Note',

@@ -85,6 +85,7 @@ export function AppointmentEditor({
   const [date, setDate] = useState(formatItalianDate(instantToLocalDate(startIso)));
   const [time, setTime] = useState(instantToLocalTime(startIso));
   const [notes, setNotes] = useState(appointment?.notes ?? '');
+  const [durationSuggestion, setDurationSuggestion] = useState<number | null>(null);
   const [errors, setErrors] = useState<(AppointmentError | 'not_found')[]>([]);
 
   const patient = useDbQuery(
@@ -95,9 +96,12 @@ export function AppointmentEditor({
   const byId = new Map(treatments.map((t) => [t.id, t]));
 
   function proposeDuration(next: ItemState[]) {
-    if (durationTouched) return;
     const first = next[0] && byId.get(next[0].treatmentTypeId);
-    if (first) setDuration(String(first.usualDurationMin));
+    if (!first) return;
+    if (!durationTouched) setDuration(String(first.usualDurationMin));
+    // In modifica non si cambia in silenzio: si chiede (RF-CAL-08 CA2).
+    else if (appointment && String(first.usualDurationMin) !== duration)
+      setDurationSuggestion(first.usualDurationMin);
   }
 
   function pickPatient(id: string) {
@@ -205,6 +209,26 @@ export function AppointmentEditor({
       {items.length ? <Text style={styles.total}>{a.total(formatEuro(total))}</Text> : null}
 
       <Heading>{a.duration}</Heading>
+      {durationSuggestion !== null ? (
+        <View style={styles.suggestion}>
+          <Body small>{a.durationSuggestion(durationSuggestion)}</Body>
+          <Row>
+            <Button
+              label={a.updateDuration}
+              variant="tonal"
+              onPress={() => {
+                setDuration(String(durationSuggestion));
+                setDurationSuggestion(null);
+              }}
+            />
+            <Button
+              label={a.keepDuration}
+              variant="text"
+              onPress={() => setDurationSuggestion(null)}
+            />
+          </Row>
+        </View>
+      ) : null}
       <Row wrap>
         {QUICK_DURATIONS.map((d) => (
           <Chip
@@ -272,5 +296,11 @@ const styles = StyleSheet.create({
   patient: { flex: 1, fontFamily: fontFamily.semibold, fontSize: font.body, color: colors.text },
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   swatch: { width: 12, height: 40, borderRadius: radius.sm, marginTop: 22 },
+  suggestion: {
+    gap: spacing.xs,
+    padding: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.status.toCollect.bg,
+  },
   total: { fontFamily: fontFamily.semibold, fontSize: font.body, color: colors.text },
 });

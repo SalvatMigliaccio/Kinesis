@@ -8,7 +8,9 @@ import { getPersonTerm, getProfile, savePersonTerm, saveProfile } from '../../ap
 import type { PersonTerm, Profile } from '../../data/repositories/settings';
 import { it, personTermLabels } from '../../i18n/it';
 import { Body, Button, Card, Chip, Heading, Row, Screen, Title } from '../../ui/components';
+import { BackupCard } from '../backup/BackupCard';
 import { ProfileFields } from '../onboarding/ProfileFields';
+import { CalendarSettingsCard } from './CalendarSettingsCard';
 import { useDbQuery } from '../shared/useDbQuery';
 
 function ProfileCard() {
@@ -67,7 +69,9 @@ export function SettingsScreen() {
     <Screen>
       <Title>{it.settings.title}</Title>
       <ProfileCard />
+      <BackupCard />
       <TermCard />
+      <CalendarSettingsCard />
       <Card>
         <Button label={it.settings.lock} variant="secondary" onPress={() => session.lock()} />
       </Card>

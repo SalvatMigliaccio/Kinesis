@@ -19,7 +19,13 @@ import {
   setAppointmentStatus,
 } from '../../application/appointments';
 import { appContext, runCommand } from '../../application/runtime';
-import { getCalendarView, saveCalendarView, type CalendarView } from '../../application/settings';
+import {
+  getCalendarDisplay,
+  getCalendarView,
+  saveCalendarView,
+  type CalendarView,
+} from '../../application/settings';
+import { timeslotsFor } from '../../domain/calendarDisplay';
 import { getAppointmentView, listAppointmentsBetween } from '../../data/repositories/appointments';
 import {
   floorToStep,
@@ -33,6 +39,7 @@ import { formatLocalDateShort, instantToLocalDate, instantToLocalTime } from '..
 import { it } from '../../i18n/it';
 import { Chip, ConfirmButton } from '../../ui/components';
 import { colors, fontFamily, font, MIN_TOUCH, spacing } from '../../ui/theme';
+import { DatePickerGrid } from '../shared/DatePickerGrid';
 import { SidePanel } from '../shared/SidePanel';
 import { Toast, useToast } from '../shared/Toast';
 import { useDbQuery } from '../shared/useDbQuery';
@@ -48,10 +55,13 @@ type Panel =
   | { kind: 'new'; start: Date }
   | { kind: 'detail'; id: string }
   | { kind: 'edit'; id: string }
+  | { kind: 'date' }
   | null;
 
 const TABLES = ['appointment', 'patient', 'treatment_type'] as const;
-const DRAG_STEP_MIN = 15;
+
+const toLocalDate = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -77,15 +87,23 @@ function dayRange(date: Date): [string, string] {
 }
 
 export function CalendarScreen() {
+  const c = it.calendar;
   const params = useLocalSearchParams<{ new?: string }>();
   const [mode, setModeState] = useState<CalendarView>(() => getCalendarView(appContext()));
   const [date, setDate] = useState(() => new Date());
   const [panel, setPanel] = useState<Panel>(null);
   const { toast, show, hide } = useToast();
+  const display = useDbQuery(['setting'], () => getCalendarDisplay(appContext()), []);
+  const gridStep = display.gridStep;
   // All'apertura la griglia scorre sull'ora corrente meno un'ora (RF-CAL-01 CA1).
+  // Altrimenti sull'inizio della fascia scelta nelle Impostazioni (RF-IMP-01).
   const [scrollOffset] = useState(() => {
     const now = new Date();
-    return Math.max(0, now.getHours() * 60 + now.getMinutes() - 60);
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    const { startHour, endHour } = getCalendarDisplay(appContext());
+    return minutes >= startHour * 60 && minutes < endHour * 60
+      ? Math.max(0, minutes - 60)
+      : startHour * 60;
   });
 
   const setMode = useCallback((m: CalendarView) => {
@@ -98,7 +116,7 @@ export function CalendarScreen() {
   const [handledNew, setHandledNew] = useState<string | undefined>();
   if (params.new && params.new !== handledNew) {
     setHandledNew(params.new);
-    setPanel({ kind: 'new', start: roundUpToStep(new Date(), DRAG_STEP_MIN) });
+    setPanel({ kind: 'new', start: roundUpToStep(new Date(), gridStep) });
   }
 
   // Finestra caricata: il mese visibile con una settimana di margine (copre anche giorno e settimana).
@@ -126,6 +144,7 @@ export function CalendarScreen() {
       timeLabel: instantToLocalTime(v.startAt),
       // Gli svolti non si trascinano (RF-CAL-09 CA5).
       draggable: v.status === 'scheduled',
+      durationEditable: v.status === 'scheduled',
     }));
   }, [views]);
 
@@ -136,7 +155,7 @@ export function CalendarScreen() {
     [mode, dayFrom, dayTo],
   );
 
-  const selectedId = panel && panel.kind !== 'new' ? panel.id : null;
+  const selectedId = panel && (panel.kind === 'detail' || panel.kind === 'edit') ? panel.id : null;
   const selected = useDbQuery(
     [...TABLES],
     (db) => (selectedId ? getAppointmentView(db, selectedId) : undefined),
@@ -153,10 +172,14 @@ export function CalendarScreen() {
         return false;
       }
       const iso = start.toISOString();
+      // Stesso inizio: è un ridimensionamento (RF-CAL-10).
+      const resized = start.getTime() === event.start.getTime();
       show({
-        text: it.calendar.moved(
-          `${formatLocalDateShort(instantToLocalDate(iso))}, ${instantToLocalTime(iso)}`,
-        ),
+        text: resized
+          ? it.calendar.resized(Math.round((end.getTime() - start.getTime()) / 60_000))
+          : it.calendar.moved(
+              `${formatLocalDateShort(instantToLocalDate(iso))}, ${instantToLocalTime(iso)}`,
+            ),
         onUndo: () =>
           runCommand(['appointment'], (ctx) =>
             moveAppointment(ctx, event.id, r.previous.startAt, r.previous.endAt, {
@@ -180,15 +203,16 @@ export function CalendarScreen() {
     });
   }
 
-  const c = it.calendar;
   const panelTitle =
-    panel?.kind === 'new'
-      ? it.appointment.newTitle
-      : panel?.kind === 'edit'
-        ? it.appointment.editTitle
-        : selected
-          ? capitalize(format(new Date(selected.startAt), 'EEEE d MMMM', { locale: itLocale }))
-          : '';
+    panel?.kind === 'date'
+      ? c.pickDate
+      : panel?.kind === 'new'
+        ? it.appointment.newTitle
+        : panel?.kind === 'edit'
+          ? it.appointment.editTitle
+          : selected
+            ? capitalize(format(new Date(selected.startAt), 'EEEE d MMMM', { locale: itLocale }))
+            : '';
 
   return (
     <View style={styles.root}>
@@ -205,9 +229,17 @@ export function CalendarScreen() {
             label={c.next}
             onPress={() => setDate(step(mode, date, 1))}
           />
-          <Text style={styles.title} accessibilityRole="header" numberOfLines={1}>
-            {capitalize(titleFor(mode, date))}
-          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={c.pickDate}
+            onPress={() => setPanel({ kind: 'date' })}
+            style={styles.titleButton}
+          >
+            <Text style={styles.title} accessibilityRole="header" numberOfLines={1}>
+              {capitalize(titleFor(mode, date))}
+            </Text>
+            <MaterialIcons name="arrow-drop-down" size={24} color={colors.textSecondary} />
+          </Pressable>
         </View>
         <View style={styles.nav}>
           {(['day', 'week', 'month'] as const).map((m) => (
@@ -236,13 +268,15 @@ export function CalendarScreen() {
           events={events}
           weekStartsOn={1}
           locale={itLocale}
-          dragStepMinutes={DRAG_STEP_MIN}
+          dragStepMinutes={gridStep}
+          timeslots={timeslotsFor(gridStep)}
+          hiddenDays={mode === 'week' ? display.hiddenDays : []}
+          businessHours={() => ({ start: display.startHour, end: display.endHour })}
           scrollOffsetMinutes={scrollOffset}
           getEventId={(e) => e.id}
           renderEvent={AppointmentBlock}
-          showDragHandle={false}
+          showDragHandle
           showTitle={false}
-          eventDurationEditable={false}
           theme={{ colors: { todayBackground: colors.primary, nowIndicator: colors.nowLine } }}
           onChangeDate={(d) => setDate(d)}
           onDragEvent={onDragEvent}
@@ -251,8 +285,15 @@ export function CalendarScreen() {
             if (mode === 'month') {
               setDate(d);
               setMode('day');
-            } else setPanel({ kind: 'new', start: floorToStep(d, DRAG_STEP_MIN) });
+            } else setPanel({ kind: 'new', start: floorToStep(d, gridStep) });
           }}
+          onLongPressDay={(d) =>
+            // Tocco prolungato su un giorno del mese: nuovo appuntamento all'inizio della fascia.
+            setPanel({
+              kind: 'new',
+              start: new Date(d.getFullYear(), d.getMonth(), d.getDate(), display.startHour),
+            })
+          }
           onPressDay={(d) => {
             setDate(d);
             setMode('day');
@@ -262,7 +303,17 @@ export function CalendarScreen() {
 
       {panel ? (
         <SidePanel title={panelTitle} onClose={() => setPanel(null)}>
-          {panel.kind === 'new' ? (
+          {panel.kind === 'date' ? (
+            <DatePickerGrid
+              value={toLocalDate(date)}
+              today={toLocalDate(new Date())}
+              onPick={(d) => {
+                const [y, m, day] = d.split('-').map(Number) as [number, number, number];
+                setDate(new Date(y, m - 1, day));
+                setPanel(null);
+              }}
+            />
+          ) : panel.kind === 'new' ? (
             <AppointmentEditor
               start={panel.start}
               onSaved={(id) => setPanel({ kind: 'detail', id })}
@@ -333,9 +384,15 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.divider,
   },
   nav: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 1 },
+  titleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    minHeight: MIN_TOUCH,
+    marginLeft: spacing.sm,
+  },
   title: {
     flexShrink: 1,
-    marginLeft: spacing.sm,
     fontFamily: fontFamily.semibold,
     fontSize: font.heading,
     color: colors.text,

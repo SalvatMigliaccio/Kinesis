@@ -217,3 +217,13 @@ export function maskItalianDate(input: string): string {
   if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
   return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
 }
+
+/**
+ * Giorni da mostrare nel selettore di un mese: settimane intere da lunedì, 6 righe (42 giorni),
+ * così l'altezza non cambia da un mese all'altro (RF-CAL-04 CA2).
+ */
+export function monthGridDays(year: number, month1to12: number): LocalDate[] {
+  const first = `${year}-${pad(month1to12)}-01`;
+  const start = addDays(first, 1 - isoWeekday(first));
+  return Array.from({ length: 42 }, (_, i) => addDays(start, i));
+}

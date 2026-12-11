@@ -22,6 +22,7 @@ export const dataVersionStore = createStore<DataVersions>(() => ({
   treatment_type: 0,
   setting: 0,
   appointment: 0,
+  backup_log: 0,
 }));
 
 export function notifyChanged(...tables: TableName[]): void {

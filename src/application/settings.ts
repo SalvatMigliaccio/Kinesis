@@ -5,6 +5,12 @@ import {
   type PersonTerm,
   type Profile,
 } from '../data/repositories/settings';
+import {
+  normalizeCalendarDisplay,
+  validateCalendarDisplay,
+  type CalendarDisplay,
+  type CalendarDisplayError,
+} from '../domain/calendarDisplay';
 import type { AppContext } from './context';
 
 export const EMPTY_PROFILE: Profile = { fullName: '', studioName: '', contact: '' };
@@ -57,4 +63,20 @@ export function getCalendarView(ctx: AppContext): CalendarView {
 
 export function saveCalendarView(ctx: AppContext, view: CalendarView): void {
   setSetting(ctx.db, 'calendar_view', view, ctx.now().toISOString());
+}
+
+/** Visualizzazione del calendario e durata della griglia (RF-IMP-01, RF-IMP-02). */
+export function getCalendarDisplay(ctx: AppContext): CalendarDisplay {
+  return normalizeCalendarDisplay(getSetting(ctx.db, 'calendar_display'));
+}
+
+export function saveCalendarDisplay(
+  ctx: AppContext,
+  display: CalendarDisplay,
+): { ok: true } | { ok: false; errors: CalendarDisplayError[] } {
+  const errors = validateCalendarDisplay(display);
+  if (errors.length) return { ok: false, errors };
+  const clean = { ...display, hiddenDays: [...new Set(display.hiddenDays)].sort() };
+  setSetting(ctx.db, 'calendar_display', clean, ctx.now().toISOString());
+  return { ok: true };
 }

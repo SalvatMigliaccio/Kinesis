@@ -3,6 +3,7 @@ import {
   formatItalianDate,
   formatLocalDateShort,
   maskItalianDate,
+  monthGridDays,
   parseItalianDate,
   instantToLocalDate,
   instantToLocalTime,
@@ -140,5 +141,18 @@ describe('date gg/mm/aaaa', () => {
     expect(maskItalianDate('031')).toBe('03/1');
     expect(maskItalianDate('03112026')).toBe('03/11/2026');
     expect(maskItalianDate('03/11/2026999')).toBe('03/11/2026');
+  });
+});
+
+describe('griglia del selettore di data', () => {
+  it('parte dal lunedì e copre 6 settimane', () => {
+    // 1 dicembre 2026 è un martedì: la griglia parte da lunedì 30 novembre.
+    const days = monthGridDays(2026, 12);
+    expect(days).toHaveLength(42);
+    expect(days[0]).toBe('2026-11-30');
+    expect(days[1]).toBe('2026-12-01');
+    expect(days[41]).toBe('2027-01-10');
+    // Febbraio 2027 inizia di lunedì.
+    expect(monthGridDays(2027, 2)[0]).toBe('2027-02-01');
   });
 });

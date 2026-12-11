@@ -9,6 +9,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { listAppointmentsBetween, nextAppointment } from '../../data/repositories/appointments';
 import { countPatients } from '../../data/repositories/patients';
 import { addDays, instantToLocalDate, localToInstant } from '../../domain/time';
+import { DownloadBackupButton, healthTone, useBackupStatus } from '../backup/BackupCard';
 import { AppointmentList } from '../calendar/AppointmentList';
 import { whenLabel } from '../calendar/AppointmentDetail';
 import { listTreatments } from '../../data/repositories/treatments';
@@ -28,6 +29,7 @@ function useClock(): Date {
 
 export function HomeScreen() {
   const now = useClock();
+  const backup = useBackupStatus();
   const patients = useDbQuery(['patient'], (db) => countPatients(db), []);
   const treatments = useDbQuery(['treatment_type'], (db) => listTreatments(db).length, []);
   const todayLocal = instantToLocalDate(now);
@@ -77,6 +79,14 @@ export function HomeScreen() {
           <Text style={styles.time}>{time}</Text>
         </View>
       </Card>
+      {backup.health !== 'ok' ? (
+        <Card style={{ backgroundColor: healthTone(backup.health).bg }}>
+          <Text style={[styles.backupWarning, { color: healthTone(backup.health).fg }]}>
+            {it.backup.homeWarning[backup.health]}
+          </Text>
+          <DownloadBackupButton variant="tonal" />
+        </Card>
+      ) : null}
       <Card>
         <Heading>{it.agenda.next}</Heading>
         {next ? (
@@ -138,6 +148,7 @@ export function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  backupWarning: { fontFamily: fontFamily.semibold, fontSize: 15 },
   flex: { flex: 1, gap: 6 },
   hero: { flexDirection: 'row', alignItems: 'center', gap: 24 },
   dateBox: {

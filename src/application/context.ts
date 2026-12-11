@@ -16,4 +16,4 @@ export function makeIdGenerator(now: () => Date, random: (n: number) => Uint8Arr
 }
 
 /** Tabelle modificate da un caso d'uso, per aggiornare le schermate che le leggono. */
-export type TableName = 'patient' | 'treatment_type' | 'setting' | 'appointment';
+export type TableName = 'patient' | 'treatment_type' | 'setting' | 'appointment' | 'backup_log';
