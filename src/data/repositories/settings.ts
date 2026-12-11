@@ -19,6 +19,7 @@ export interface SettingValues {
   person_term: PersonTerm;
   profile: Profile;
   onboarding_done: boolean;
+  calendar_view: 'day' | 'week' | 'month';
 }
 
 export type SettingKey = keyof SettingValues;

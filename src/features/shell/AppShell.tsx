@@ -81,7 +81,9 @@ function Sidebar({ pathname, nav }: { pathname: string; nav: NavItem[] }) {
       </View>
       <Pressable
         accessibilityRole="button"
-        onPress={() => router.navigate('/calendar')}
+        onPress={() =>
+          router.navigate({ pathname: '/calendar', params: { new: String(Date.now()) } })
+        }
         style={({ pressed }) => [styles.newButton, pressed && styles.pressed]}
       >
         <MaterialIcons name="add" size={20} color={colors.primary} />
@@ -152,7 +154,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={it.nav.newAppointment}
-        onPress={() => router.navigate('/calendar')}
+        onPress={() =>
+          router.navigate({ pathname: '/calendar', params: { new: String(Date.now()) } })
+        }
         style={styles.fab}
       >
         <MaterialIcons name="add" size={28} color={colors.primary} />

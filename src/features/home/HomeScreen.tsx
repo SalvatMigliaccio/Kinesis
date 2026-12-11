@@ -1,15 +1,19 @@
 /**
- * Home (RF-HOM-01): per ora saluto, data e riepilogo; agenda, prossimo appuntamento e incassi
- * arrivano con calendario (M2) e pagamenti (M4).
+ * Home (RF-HOM-01): saluto, data, prossimo appuntamento e agenda di oggi; gli incassi del mese
+ * arrivano con i pagamenti (M4).
  */
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { listAppointmentsBetween, nextAppointment } from '../../data/repositories/appointments';
 import { countPatients } from '../../data/repositories/patients';
+import { addDays, instantToLocalDate, localToInstant } from '../../domain/time';
+import { AppointmentList } from '../calendar/AppointmentList';
+import { whenLabel } from '../calendar/AppointmentDetail';
 import { listTreatments } from '../../data/repositories/treatments';
 import { it } from '../../i18n/it';
-import { Body, Button, Card, Row, Screen, Title } from '../../ui/components';
+import { Body, Button, Card, Heading, Row, Screen, Title } from '../../ui/components';
 import { colors, fontFamily } from '../../ui/theme';
 import { useDbQuery } from '../shared/useDbQuery';
 
@@ -26,6 +30,23 @@ export function HomeScreen() {
   const now = useClock();
   const patients = useDbQuery(['patient'], (db) => countPatients(db), []);
   const treatments = useDbQuery(['treatment_type'], (db) => listTreatments(db).length, []);
+  const todayLocal = instantToLocalDate(now);
+  const nowMinute = now.toISOString().slice(0, 16);
+  const today = useDbQuery(
+    ['appointment', 'patient', 'treatment_type'],
+    (db) =>
+      listAppointmentsBetween(
+        db,
+        localToInstant(todayLocal),
+        localToInstant(addDays(todayLocal, 1)),
+      ),
+    [todayLocal],
+  );
+  const next = useDbQuery(
+    ['appointment', 'patient', 'treatment_type'],
+    (db) => nextAppointment(db, `${nowMinute}:00.000Z`),
+    [nowMinute],
+  );
   const weekday = now.toLocaleDateString('it-IT', { weekday: 'long', timeZone: 'Europe/Rome' });
   const monthYear = now.toLocaleDateString('it-IT', {
     month: 'long',
@@ -57,7 +78,27 @@ export function HomeScreen() {
         </View>
       </Card>
       <Card>
-        <Body muted>{it.home.comingSoon}</Body>
+        <Heading>{it.agenda.next}</Heading>
+        {next ? (
+          <Body>
+            {whenLabel(next)} · {next.lastName} {next.firstName} ·{' '}
+            {next.items.map((i) => i.treatmentName).join(' + ')}
+          </Body>
+        ) : (
+          <Body muted>{it.agenda.noNext}</Body>
+        )}
+      </Card>
+      <Card>
+        <Heading>{it.agenda.today}</Heading>
+        {today.length ? (
+          <AppointmentList
+            appointments={today}
+            show="patient"
+            onPress={() => router.navigate('/calendar')}
+          />
+        ) : (
+          <Body muted>{it.agenda.empty}</Body>
+        )}
       </Card>
       <Card>
         <Body small muted>

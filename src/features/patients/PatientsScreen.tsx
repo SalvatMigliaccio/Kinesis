@@ -8,6 +8,7 @@ import { FlatList, Linking, Pressable, ScrollView, StyleSheet, Text, View } from
 
 import { archivePatient, deletePatient, unarchivePatient } from '../../application/patients';
 import { runCommand } from '../../application/runtime';
+import { listPatientAppointments } from '../../data/repositories/appointments';
 import {
   countPatients,
   getPatient,
@@ -35,6 +36,7 @@ import {
 } from '../../ui/components';
 import { colors, font, fontFamily, MIN_TOUCH, radius, spacing } from '../../ui/theme';
 import { useDbQuery } from '../shared/useDbQuery';
+import { AppointmentList } from '../calendar/AppointmentList';
 import { useLayout } from '../shared/useLayout';
 import { usePersonTerm } from '../shared/usePersonTerm';
 import { PatientForm } from './PatientForm';
@@ -123,6 +125,11 @@ type Tab = 'appointments' | 'plans' | 'records' | 'details';
 
 function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () => void }) {
   const [tab, setTab] = useState<Tab>('details');
+  const appointments = useDbQuery(
+    ['appointment', 'treatment_type'],
+    (db) => listPatientAppointments(db, patient.id),
+    [patient.id],
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const archived = !!patient.archivedAt;
 
@@ -212,6 +219,17 @@ function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () =
               }}
             />
           </Row>
+        </Card>
+      ) : tab === 'appointments' ? (
+        <Card>
+          {appointments.length ? (
+            <AppointmentList appointments={appointments} show="date" />
+          ) : (
+            <Body muted>{it.agenda.patientEmpty}</Body>
+          )}
+          <Body small muted>
+            {it.patients.tabComing.appointments}
+          </Body>
         </Card>
       ) : (
         <Card>

@@ -1,0 +1,197 @@
+/** Casi d'uso degli appuntamenti (RF-CAL-05, 08, 09, 11, 14, 15, 17). */
+import {
+  canDrag,
+  endFromDuration,
+  pastScheduled,
+  validateAppointment,
+  type AppointmentError,
+  type AppointmentInput,
+  type AppointmentStatus,
+} from '../domain/appointments';
+import {
+  allocatedOnAppointment,
+  deleteAppointmentItems,
+  deleteAppointmentRow,
+  getAppointment,
+  getAppointmentItems,
+  insertAppointment,
+  insertAppointmentItems,
+  listAppointmentsBetween,
+  updateAppointmentRow,
+  type AppointmentItemRow,
+  type AppointmentRow,
+} from '../data/repositories/appointments';
+import { getPatient, updatePatientRow } from '../data/repositories/patients';
+import type { AppContext } from './context';
+
+export type AppointmentSaveResult =
+  { ok: true; id: string } | { ok: false; errors: (AppointmentError | 'not_found')[] };
+
+function writeItems(ctx: AppContext, appointmentId: string, input: AppointmentInput, now: string) {
+  insertAppointmentItems(
+    ctx.db,
+    input.items.map((item, position) => ({
+      id: ctx.newId(),
+      appointmentId,
+      treatmentTypeId: item.treatmentTypeId,
+      dueCents: item.dueCents,
+      position,
+      createdAt: now,
+      updatedAt: now,
+    })),
+  );
+}
+
+function check(ctx: AppContext, input: AppointmentInput): AppointmentError[] {
+  const errors = validateAppointment(input);
+  if (input.patientId && !getPatient(ctx.db, input.patientId)) errors.push('patient_required');
+  return errors;
+}
+
+/** Nuovo appuntamento: le sovrapposizioni sono ammesse senza conferme (RF-CAL-06 CA2). */
+export function createAppointment(ctx: AppContext, input: AppointmentInput): AppointmentSaveResult {
+  const errors = check(ctx, input);
+  if (errors.length) return { ok: false, errors };
+  const id = ctx.newId();
+  const now = ctx.now().toISOString();
+  ctx.db.transaction((tx) => {
+    const c = { ...ctx, db: tx as unknown as AppContext['db'] };
+    insertAppointment(tx, {
+      id,
+      patientId: input.patientId,
+      startAt: new Date(input.startAt).toISOString(),
+      endAt: endFromDuration(input.startAt, input.durationMin),
+      notes: input.notes?.trim() || null,
+      source: 'staff',
+      createdAt: now,
+      updatedAt: now,
+    });
+    writeItems(c, id, input, now);
+    updatePatientRow(tx, input.patientId, { lastUsedAt: now });
+  });
+  return { ok: true, id };
+}
+
+/**
+ * Modifica completa (RF-CAL-08). Le voci vengono riscritte: con i pagamenti (M4) andrà
+ * preservata la ripartizione delle voci rimaste uguali.
+ */
+export function updateAppointment(
+  ctx: AppContext,
+  id: string,
+  input: AppointmentInput,
+): AppointmentSaveResult {
+  if (!getAppointment(ctx.db, id)) return { ok: false, errors: ['not_found'] };
+  const errors = check(ctx, input);
+  if (errors.length) return { ok: false, errors };
+  const now = ctx.now().toISOString();
+  ctx.db.transaction((tx) => {
+    const c = { ...ctx, db: tx as unknown as AppContext['db'] };
+    updateAppointmentRow(tx, id, {
+      patientId: input.patientId,
+      startAt: new Date(input.startAt).toISOString(),
+      endAt: endFromDuration(input.startAt, input.durationMin),
+      notes: input.notes?.trim() || null,
+      updatedAt: now,
+    });
+    deleteAppointmentItems(tx, id);
+    writeItems(c, id, input, now);
+  });
+  return { ok: true, id };
+}
+
+export type MoveResult =
+  | { ok: true; previous: { startAt: string; endAt: string } }
+  | { ok: false; reason: 'not_found' | 'done' | 'invalid' };
+
+/** Spostamento o ridimensionamento col trascinamento (RF-CAL-09, RF-CAL-10). */
+export function moveAppointment(
+  ctx: AppContext,
+  id: string,
+  startAt: string,
+  endAt: string,
+  opts: { allowDone?: boolean } = {},
+): MoveResult {
+  const row = getAppointment(ctx.db, id);
+  if (!row) return { ok: false, reason: 'not_found' };
+  if (!opts.allowDone && !canDrag(row.status)) return { ok: false, reason: 'done' };
+  const start = new Date(startAt).toISOString();
+  const end = new Date(endAt).toISOString();
+  if (!(end > start)) return { ok: false, reason: 'invalid' };
+  updateAppointmentRow(ctx.db, id, {
+    startAt: start,
+    endAt: end,
+    updatedAt: ctx.now().toISOString(),
+  });
+  return { ok: true, previous: { startAt: row.startAt, endAt: row.endAt } };
+}
+
+/** Programmato ⇄ Svolto con un tocco (RF-CAL-11 CA1). */
+export function setAppointmentStatus(
+  ctx: AppContext,
+  id: string,
+  status: AppointmentStatus,
+): boolean {
+  const row = getAppointment(ctx.db, id);
+  if (!row) return false;
+  if (row.status === status) return true;
+  const now = ctx.now().toISOString();
+  updateAppointmentRow(ctx.db, id, { status, statusChangedAt: now, updatedAt: now });
+  return true;
+}
+
+/** Segna svolti gli appuntamenti passati dell'intervallo (RF-CAL-14). Restituisce quanti. */
+export function markPastAsDone(ctx: AppContext, fromIso: string, toIso: string): number {
+  const now = ctx.now();
+  const past = pastScheduled(listAppointmentsBetween(ctx.db, fromIso, toIso), now);
+  ctx.db.transaction((tx) => {
+    for (const a of past)
+      updateAppointmentRow(tx, a.id, {
+        status: 'done',
+        statusChangedAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      });
+  });
+  return past.length;
+}
+
+export function countPastToMark(ctx: AppContext, fromIso: string, toIso: string): number {
+  return pastScheduled(listAppointmentsBetween(ctx.db, fromIso, toIso), ctx.now()).length;
+}
+
+/** Copia completa per l'"Annulla" dopo un'eliminazione (RF-CAL-15 CA1). */
+export interface DeletedAppointment {
+  appointment: AppointmentRow;
+  items: AppointmentItemRow[];
+}
+
+export type DeleteAppointmentResult =
+  | { ok: true; snapshot: DeletedAppointment; paidCents: number }
+  | { ok: false; reason: 'not_found' };
+
+/**
+ * Elimina una seduta disdetta, saltata o sbagliata (RF-CAL-15). Le eventuali quote già pagate
+ * restano sul pagamento come credito del paziente (le ripartizioni si cancellano in cascata).
+ * Nota: l'Annulla ripristina la seduta ma non le ripartizioni, che si rifaranno con il "Segna pagato".
+ */
+export function deleteAppointment(ctx: AppContext, id: string): DeleteAppointmentResult {
+  const row = getAppointment(ctx.db, id);
+  if (!row) return { ok: false, reason: 'not_found' };
+  const items = getAppointmentItems(ctx.db, id);
+  const paidCents = allocatedOnAppointment(ctx.db, id);
+  deleteAppointmentRow(ctx.db, id);
+  return { ok: true, snapshot: { appointment: row, items }, paidCents };
+}
+
+export function restoreAppointment(ctx: AppContext, snapshot: DeletedAppointment): void {
+  if (getAppointment(ctx.db, snapshot.appointment.id)) return;
+  ctx.db.transaction((tx) => {
+    insertAppointment(tx, snapshot.appointment);
+    insertAppointmentItems(tx, snapshot.items);
+  });
+}
+
+/** Quanto è già stato pagato su una seduta (per l'avviso prima dell'eliminazione). */
+export function paidOnAppointment(ctx: AppContext, id: string): number {
+  return allocatedOnAppointment(ctx.db, id);
+}

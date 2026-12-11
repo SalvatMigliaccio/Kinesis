@@ -56,6 +56,17 @@ export function listPatients(db: DbOrTx, opts: ListPatientsOptions = {}): Patien
   return (opts.limit ? q.limit(opts.limit) : q).all();
 }
 
+/** Pazienti attivi usati di recente, in cima alla scelta del paziente (RF-CAL-05). */
+export function listRecentPatients(db: DbOrTx, limit = 6): PatientRow[] {
+  return db
+    .select()
+    .from(patient)
+    .where(and(isNull(patient.archivedAt), isNotNull(patient.lastUsedAt)))
+    .orderBy(desc(patient.lastUsedAt))
+    .limit(limit)
+    .all();
+}
+
 export function countPatients(db: DbOrTx, filter: PatientFilter = 'active'): number {
   const where =
     filter === 'active'

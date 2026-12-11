@@ -47,3 +47,14 @@ export function isOnboardingDone(ctx: AppContext): boolean {
 export function completeOnboarding(ctx: AppContext): void {
   setSetting(ctx.db, 'onboarding_done', true, ctx.now().toISOString());
 }
+
+export type CalendarView = 'day' | 'week' | 'month';
+
+/** Vista del calendario ricordata tra una sessione e l'altra (RF-CAL-04 CA3). */
+export function getCalendarView(ctx: AppContext): CalendarView {
+  return getSetting(ctx.db, 'calendar_view') ?? 'week';
+}
+
+export function saveCalendarView(ctx: AppContext, view: CalendarView): void {
+  setSetting(ctx.db, 'calendar_view', view, ctx.now().toISOString());
+}

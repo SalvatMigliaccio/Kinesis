@@ -1,0 +1,351 @@
+/**
+ * Calendario (RF-CAL-01…06, 08, 09, 11…15): viste giorno, settimana e mese, creazione toccando
+ * il calendario, dettaglio laterale, trascinamento con "Annulla", segna svolti in blocco.
+ */
+import { Calendar } from '@super-calendar/native';
+import { addDays, addMonths, endOfWeek, format, startOfMonth, startOfWeek } from 'date-fns';
+import { it as itLocale } from 'date-fns/locale';
+import { useLocalSearchParams } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { MaterialIcons } from '@expo/vector-icons';
+
+import {
+  countPastToMark,
+  deleteAppointment,
+  markPastAsDone,
+  moveAppointment,
+  restoreAppointment,
+  setAppointmentStatus,
+} from '../../application/appointments';
+import { appContext, runCommand } from '../../application/runtime';
+import { getCalendarView, saveCalendarView, type CalendarView } from '../../application/settings';
+import { getAppointmentView, listAppointmentsBetween } from '../../data/repositories/appointments';
+import {
+  floorToStep,
+  needsUpdate,
+  roundUpToStep,
+  shortPatientLabel,
+} from '../../domain/appointments';
+import { serviceColor } from '../../domain/treatments';
+import { formatEuro } from '../../domain/money';
+import { formatLocalDateShort, instantToLocalDate, instantToLocalTime } from '../../domain/time';
+import { it } from '../../i18n/it';
+import { Chip, ConfirmButton } from '../../ui/components';
+import { colors, fontFamily, font, MIN_TOUCH, spacing } from '../../ui/theme';
+import { SidePanel } from '../shared/SidePanel';
+import { Toast, useToast } from '../shared/Toast';
+import { useDbQuery } from '../shared/useDbQuery';
+import {
+  AppointmentBlock,
+  type AppointmentEvent,
+  type AppointmentEventData,
+} from './AppointmentBlock';
+import { AppointmentDetail } from './AppointmentDetail';
+import { AppointmentEditor } from './AppointmentEditor';
+
+type Panel =
+  | { kind: 'new'; start: Date }
+  | { kind: 'detail'; id: string }
+  | { kind: 'edit'; id: string }
+  | null;
+
+const TABLES = ['appointment', 'patient', 'treatment_type'] as const;
+const DRAG_STEP_MIN = 15;
+
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function titleFor(mode: CalendarView, date: Date): string {
+  if (mode === 'day') return format(date, 'EEEE d MMMM yyyy', { locale: itLocale });
+  if (mode === 'month') return format(date, 'MMMM yyyy', { locale: itLocale });
+  const from = startOfWeek(date, { weekStartsOn: 1 });
+  const to = endOfWeek(date, { weekStartsOn: 1 });
+  return from.getMonth() === to.getMonth()
+    ? `${format(from, 'd')}–${format(to, 'd MMMM yyyy', { locale: itLocale })}`
+    : `${format(from, 'd MMM', { locale: itLocale })} – ${format(to, 'd MMM yyyy', { locale: itLocale })}`;
+}
+
+function step(mode: CalendarView, date: Date, dir: 1 | -1): Date {
+  if (mode === 'day') return addDays(date, dir);
+  if (mode === 'week') return addDays(date, 7 * dir);
+  return addMonths(date, dir);
+}
+
+function dayRange(date: Date): [string, string] {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  return [start.toISOString(), addDays(start, 1).toISOString()];
+}
+
+export function CalendarScreen() {
+  const params = useLocalSearchParams<{ new?: string }>();
+  const [mode, setModeState] = useState<CalendarView>(() => getCalendarView(appContext()));
+  const [date, setDate] = useState(() => new Date());
+  const [panel, setPanel] = useState<Panel>(null);
+  const { toast, show, hide } = useToast();
+  // All'apertura la griglia scorre sull'ora corrente meno un'ora (RF-CAL-01 CA1).
+  const [scrollOffset] = useState(() => {
+    const now = new Date();
+    return Math.max(0, now.getHours() * 60 + now.getMinutes() - 60);
+  });
+
+  const setMode = useCallback((m: CalendarView) => {
+    setModeState(m);
+    runCommand(['setting'], (ctx) => saveCalendarView(ctx, m));
+  }, []);
+
+  // "Nuovo appuntamento" dal menu (parametro diverso a ogni tocco): si apre il modulo al prossimo
+  // quarto d'ora. Lo stato si aggiorna durante il render, non in un effetto.
+  const [handledNew, setHandledNew] = useState<string | undefined>();
+  if (params.new && params.new !== handledNew) {
+    setHandledNew(params.new);
+    setPanel({ kind: 'new', start: roundUpToStep(new Date(), DRAG_STEP_MIN) });
+  }
+
+  // Finestra caricata: il mese visibile con una settimana di margine (copre anche giorno e settimana).
+  const monthStart = startOfMonth(date);
+  const fromIso = addDays(monthStart, -7).toISOString();
+  const toIso = addDays(addMonths(monthStart, 1), 14).toISOString();
+  const views = useDbQuery([...TABLES], (db) => listAppointmentsBetween(db, fromIso, toIso), [
+    fromIso,
+    toIso,
+  ]);
+
+  const events = useMemo<AppointmentEvent[]>(() => {
+    const now = new Date();
+    return views.map((v) => ({
+      id: v.id,
+      title: shortPatientLabel(v.lastName, v.firstName),
+      start: new Date(v.startAt),
+      end: new Date(v.endAt),
+      color: serviceColor(v.items[0]?.color ?? '').bg,
+      textColor: serviceColor(v.items[0]?.color ?? '').fg,
+      status: v.status,
+      late: needsUpdate(v.status, v.endAt, now),
+      itemCount: v.items.length,
+      treatmentLabel: v.items.map((i) => i.treatmentName).join(' + '),
+      timeLabel: instantToLocalTime(v.startAt),
+      // Gli svolti non si trascinano (RF-CAL-09 CA5).
+      draggable: v.status === 'scheduled',
+    }));
+  }, [views]);
+
+  const [dayFrom, dayTo] = dayRange(date);
+  const pastCount = useDbQuery(
+    [...TABLES],
+    () => (mode === 'day' ? countPastToMark(appContext(), dayFrom, dayTo) : 0),
+    [mode, dayFrom, dayTo],
+  );
+
+  const selectedId = panel && panel.kind !== 'new' ? panel.id : null;
+  const selected = useDbQuery(
+    [...TABLES],
+    (db) => (selectedId ? getAppointmentView(db, selectedId) : undefined),
+    [selectedId],
+  );
+
+  const onDragEvent = useCallback(
+    (event: AppointmentEvent, start: Date, end: Date) => {
+      const r = runCommand(['appointment'], (ctx) =>
+        moveAppointment(ctx, event.id, start.toISOString(), end.toISOString()),
+      );
+      if (!r.ok) {
+        if (r.reason === 'done') show({ text: it.calendar.doneNotDraggable });
+        return false;
+      }
+      const iso = start.toISOString();
+      show({
+        text: it.calendar.moved(
+          `${formatLocalDateShort(instantToLocalDate(iso))}, ${instantToLocalTime(iso)}`,
+        ),
+        onUndo: () =>
+          runCommand(['appointment'], (ctx) =>
+            moveAppointment(ctx, event.id, r.previous.startAt, r.previous.endAt, {
+              allowDone: true,
+            }),
+          ),
+      });
+      return true;
+    },
+    [show],
+  );
+
+  function remove(id: string) {
+    const r = runCommand(['appointment'], (ctx) => deleteAppointment(ctx, id));
+    setPanel(null);
+    if (!r.ok) return;
+    show({
+      text:
+        r.paidCents > 0 ? it.calendar.deletedPaid(formatEuro(r.paidCents)) : it.calendar.deleted,
+      onUndo: () => runCommand(['appointment'], (ctx) => restoreAppointment(ctx, r.snapshot)),
+    });
+  }
+
+  const c = it.calendar;
+  const panelTitle =
+    panel?.kind === 'new'
+      ? it.appointment.newTitle
+      : panel?.kind === 'edit'
+        ? it.appointment.editTitle
+        : selected
+          ? capitalize(format(new Date(selected.startAt), 'EEEE d MMMM', { locale: itLocale }))
+          : '';
+
+  return (
+    <View style={styles.root}>
+      <View style={styles.toolbar}>
+        <View style={styles.nav}>
+          <IconButton
+            icon="chevron-left"
+            label={c.previous}
+            onPress={() => setDate(step(mode, date, -1))}
+          />
+          <Chip label={c.today} onPress={() => setDate(new Date())} />
+          <IconButton
+            icon="chevron-right"
+            label={c.next}
+            onPress={() => setDate(step(mode, date, 1))}
+          />
+          <Text style={styles.title} accessibilityRole="header" numberOfLines={1}>
+            {capitalize(titleFor(mode, date))}
+          </Text>
+        </View>
+        <View style={styles.nav}>
+          {(['day', 'week', 'month'] as const).map((m) => (
+            <Chip key={m} label={c.views[m]} selected={mode === m} onPress={() => setMode(m)} />
+          ))}
+        </View>
+      </View>
+      {mode === 'day' && pastCount > 0 ? (
+        <View style={styles.markPast}>
+          <ConfirmButton
+            label={c.markPast(pastCount)}
+            confirmLabel={c.markPastConfirm(pastCount)}
+            variant="tonal"
+            onConfirm={() => {
+              const n = runCommand(['appointment'], (ctx) => markPastAsDone(ctx, dayFrom, dayTo));
+              show({ text: c.markedPast(n) });
+            }}
+          />
+        </View>
+      ) : null}
+
+      <View style={styles.calendar}>
+        <Calendar<AppointmentEventData>
+          mode={mode}
+          date={date}
+          events={events}
+          weekStartsOn={1}
+          locale={itLocale}
+          dragStepMinutes={DRAG_STEP_MIN}
+          scrollOffsetMinutes={scrollOffset}
+          getEventId={(e) => e.id}
+          renderEvent={AppointmentBlock}
+          showDragHandle={false}
+          showTitle={false}
+          eventDurationEditable={false}
+          theme={{ colors: { todayBackground: colors.primary, nowIndicator: colors.nowLine } }}
+          onChangeDate={(d) => setDate(d)}
+          onDragEvent={onDragEvent}
+          onPressEvent={(e) => setPanel({ kind: 'detail', id: e.id })}
+          onPressCell={(d) => {
+            if (mode === 'month') {
+              setDate(d);
+              setMode('day');
+            } else setPanel({ kind: 'new', start: floorToStep(d, DRAG_STEP_MIN) });
+          }}
+          onPressDay={(d) => {
+            setDate(d);
+            setMode('day');
+          }}
+        />
+      </View>
+
+      {panel ? (
+        <SidePanel title={panelTitle} onClose={() => setPanel(null)}>
+          {panel.kind === 'new' ? (
+            <AppointmentEditor
+              start={panel.start}
+              onSaved={(id) => setPanel({ kind: 'detail', id })}
+              onCancel={() => setPanel(null)}
+            />
+          ) : panel.kind === 'edit' && selected ? (
+            <AppointmentEditor
+              key={selected.id}
+              appointment={selected}
+              onSaved={(id) => setPanel({ kind: 'detail', id })}
+              onCancel={() => setPanel({ kind: 'detail', id: selected.id })}
+            />
+          ) : selected ? (
+            <AppointmentDetail
+              appointment={selected}
+              onToggleDone={() =>
+                runCommand(['appointment'], (ctx) =>
+                  setAppointmentStatus(
+                    ctx,
+                    selected.id,
+                    selected.status === 'done' ? 'scheduled' : 'done',
+                  ),
+                )
+              }
+              onEdit={() => setPanel({ kind: 'edit', id: selected.id })}
+              onDelete={() => remove(selected.id)}
+            />
+          ) : null}
+        </SidePanel>
+      ) : null}
+      <Toast toast={toast} onHide={hide} />
+    </View>
+  );
+}
+
+function IconButton({
+  icon,
+  label,
+  onPress,
+}: {
+  icon: 'chevron-left' | 'chevron-right';
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={styles.iconButton}
+    >
+      <MaterialIcons name={icon} size={26} color={colors.textSecondary} />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.surface },
+  toolbar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.divider,
+  },
+  nav: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 1 },
+  title: {
+    flexShrink: 1,
+    marginLeft: spacing.sm,
+    fontFamily: fontFamily.semibold,
+    fontSize: font.heading,
+    color: colors.text,
+  },
+  iconButton: {
+    width: MIN_TOUCH,
+    height: MIN_TOUCH,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  markPast: { paddingHorizontal: spacing.md, paddingTop: spacing.sm },
+  calendar: { flex: 1 },
+});
