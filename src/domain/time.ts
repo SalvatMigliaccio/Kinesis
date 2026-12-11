@@ -180,3 +180,40 @@ export function samePeriodLastYear(period: Period): Period {
 export function isInPeriod(date: LocalDate, period: Period): boolean {
   return date >= period.startOn && date < period.endOn;
 }
+
+/** `2026-11-03` → `3 nov 2026` (formato breve italiano dei mockup). */
+export function formatLocalDateShort(date: LocalDate): string {
+  const [y, m, d] = parseLocalDate(date);
+  return `${d} ${MONTHS_SHORT[m - 1]} ${y}`;
+}
+
+/** `2026-11-03` → `03/11/2026` (campi data dell'interfaccia, RNF-USA-05). */
+export function formatItalianDate(date: LocalDate | null | undefined): string {
+  if (!date) return '';
+  const [y, m, d] = parseLocalDate(date);
+  return `${pad(d)}/${pad(m)}/${y}`;
+}
+
+/**
+ * Interpreta una data scritta come `gg/mm/aaaa` (accetta anche `-` o `.` e giorno/mese a una cifra).
+ * Restituisce `AAAA-MM-GG`, `null` se vuota, `undefined` se non valida (es. 31/02/2026).
+ */
+export function parseItalianDate(input: string): LocalDate | null | undefined {
+  const s = input.trim();
+  if (s === '') return null;
+  const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s);
+  if (!m) return undefined;
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (y < 1900 || y > 2100 || mo < 1 || mo > 12 || d < 1) return undefined;
+  const lastDay = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  if (d > lastDay) return undefined;
+  return `${y}-${pad(mo)}-${pad(d)}`;
+}
+
+/** Inserisce le barre mentre si scrive: `03112026` → `03/11/2026`. */
+export function maskItalianDate(input: string): string {
+  const digits = input.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}

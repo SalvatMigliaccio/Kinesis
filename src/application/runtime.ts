@@ -1,0 +1,39 @@
+/**
+ * Contesto dei casi d'uso nell'app e segnalazione delle tabelle modificate.
+ * Le schermate rileggono i dati quando cambia la "versione" delle tabelle che usano.
+ */
+import { createStore } from 'zustand/vanilla';
+
+import { secureRandomBytes } from '../infra/platform/random';
+import { makeIdGenerator, type AppContext, type TableName } from './context';
+import { requireDatabase } from './session';
+
+const now = () => new Date();
+const newId = makeIdGenerator(now, secureRandomBytes);
+
+export function appContext(): AppContext {
+  return { db: requireDatabase().db, now, newId };
+}
+
+export type DataVersions = Record<TableName, number>;
+
+export const dataVersionStore = createStore<DataVersions>(() => ({
+  patient: 0,
+  treatment_type: 0,
+  setting: 0,
+}));
+
+export function notifyChanged(...tables: TableName[]): void {
+  dataVersionStore.setState((v) => {
+    const next = { ...v };
+    for (const t of tables) next[t] = v[t] + 1;
+    return next;
+  });
+}
+
+/** Esegue un caso d'uso e segnala le tabelle che può aver modificato. */
+export function runCommand<T>(tables: TableName[], fn: (ctx: AppContext) => T): T {
+  const result = fn(appContext());
+  notifyChanged(...tables);
+  return result;
+}

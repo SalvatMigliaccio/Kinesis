@@ -45,7 +45,8 @@
           "faceIDPermission": "Kinesis usa Face ID per sbloccare l'app."
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true

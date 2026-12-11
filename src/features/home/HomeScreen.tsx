@@ -1,0 +1,118 @@
+/**
+ * Home (RF-HOM-01): per ora saluto, data e riepilogo; agenda, prossimo appuntamento e incassi
+ * arrivano con calendario (M2) e pagamenti (M4).
+ */
+import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { countPatients } from '../../data/repositories/patients';
+import { listTreatments } from '../../data/repositories/treatments';
+import { it } from '../../i18n/it';
+import { Body, Button, Card, Row, Screen, Title } from '../../ui/components';
+import { colors, fontFamily } from '../../ui/theme';
+import { useDbQuery } from '../shared/useDbQuery';
+
+function useClock(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 30_000); // RF-HOM-01 CA8
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+export function HomeScreen() {
+  const now = useClock();
+  const patients = useDbQuery(['patient'], (db) => countPatients(db), []);
+  const treatments = useDbQuery(['treatment_type'], (db) => listTreatments(db).length, []);
+  const weekday = now.toLocaleDateString('it-IT', { weekday: 'long', timeZone: 'Europe/Rome' });
+  const monthYear = now.toLocaleDateString('it-IT', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'Europe/Rome',
+  });
+  const day = now.toLocaleDateString('it-IT', { day: 'numeric', timeZone: 'Europe/Rome' });
+  const time = now.toLocaleTimeString('it-IT', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/Rome',
+  });
+  const hour = Number(
+    now.toLocaleTimeString('it-IT', { hour: '2-digit', hour12: false, timeZone: 'Europe/Rome' }),
+  );
+
+  return (
+    <Screen>
+      <Card style={styles.hero}>
+        <View style={styles.dateBox}>
+          <Text style={styles.weekday}>{weekday}</Text>
+          <Text style={styles.day}>{day}</Text>
+          <Text style={styles.monthYear}>{monthYear}</Text>
+        </View>
+        <View style={styles.flex}>
+          <Title>{it.home.greeting(hour)}</Title>
+          <Body muted>{it.home.counts(patients, treatments)}</Body>
+          <Text style={styles.time}>{time}</Text>
+        </View>
+      </Card>
+      <Card>
+        <Body muted>{it.home.comingSoon}</Body>
+      </Card>
+      <Card>
+        <Body small muted>
+          {it.home.goTo}
+        </Body>
+        <Row wrap>
+          <Button
+            label={it.nav.calendar}
+            variant="tonal"
+            onPress={() => router.navigate('/calendar')}
+          />
+          <Button
+            label={it.nav.patients}
+            variant="tonal"
+            onPress={() => router.navigate('/patients')}
+          />
+          <Button
+            label={it.nav.treatments}
+            variant="tonal"
+            onPress={() => router.navigate('/treatments')}
+          />
+          <Button
+            label={it.nav.reports}
+            variant="tonal"
+            onPress={() => router.navigate('/reports')}
+          />
+          {/* Sul telefono la barra in basso non ha le Impostazioni (mockup): si raggiungono da qui (A-49). */}
+          <Button
+            label={it.nav.settings}
+            variant="secondary"
+            onPress={() => router.navigate('/settings')}
+          />
+        </Row>
+      </Card>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1, gap: 6 },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 24 },
+  dateBox: {
+    width: 120,
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: colors.primaryContainer,
+  },
+  weekday: { fontFamily: fontFamily.semibold, color: colors.primary, textTransform: 'capitalize' },
+  day: { fontFamily: fontFamily.bold, fontSize: 40, color: colors.primary },
+  monthYear: {
+    fontFamily: fontFamily.medium,
+    color: colors.primary,
+    textTransform: 'capitalize',
+    fontSize: 13,
+  },
+  time: { fontFamily: fontFamily.semibold, fontSize: 18, color: colors.textSecondary },
+});

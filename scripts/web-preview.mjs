@@ -14,14 +14,16 @@ const ISOLATION_HEADERS = {
   'cross-origin-opener-policy': 'same-origin',
 };
 
-const expo = spawn('npx', ['expo', 'start', '--port', String(EXPO_PORT)], {
+// Un solo comando con shell: evita l'avviso di Node sugli argomenti con `shell: true`.
+// Niente CI=1: in modalità CI Metro disattiva il ricaricamento automatico.
+const expo = spawn(`npx expo start --port ${EXPO_PORT}`, {
   stdio: 'inherit',
-  shell: process.platform === 'win32',
-  env: { ...process.env, BROWSER: 'none', CI: '1' },
+  shell: true,
+  env: { ...process.env, BROWSER: 'none' },
 });
 expo.on('exit', (code) => process.exit(code ?? 0));
 
-const server = http.createServer((req, res) => {
+function forward(req, res, attempt = 0) {
   const upstream = http.request(
     { host: '127.0.0.1', port: EXPO_PORT, method: req.method, path: req.url, headers: req.headers },
     (up) => {
@@ -30,11 +32,28 @@ const server = http.createServer((req, res) => {
     },
   );
   upstream.on('error', (error) => {
+    // All'avvio Expo impiega qualche secondo: si riprova per circa 60 secondi prima di arrendersi.
+    if (error.code === 'ECONNREFUSED' && attempt < 120 && !res.headersSent) {
+      setTimeout(() => forward(req, res, attempt + 1), 500);
+      return;
+    }
     res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
-    res.end(`Server di Expo non ancora pronto sulla porta ${EXPO_PORT}: ${error.message}`);
+    res.end(`Server di Expo non raggiungibile sulla porta ${EXPO_PORT}: ${error.message}`);
   });
-  req.pipe(upstream);
-});
+  // Il corpo della richiesta si legge una volta sola: per i tentativi successivi si usa quello in memoria.
+  if (attempt === 0) {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      req.bufferedBody = Buffer.concat(chunks);
+      upstream.end(req.bufferedBody);
+    });
+  } else {
+    upstream.end(req.bufferedBody);
+  }
+}
+
+const server = http.createServer((req, res) => forward(req, res));
 
 // WebSocket (ricaricamento automatico e strumenti di sviluppo): inoltro trasparente.
 server.on('upgrade', (req, socket, head) => {

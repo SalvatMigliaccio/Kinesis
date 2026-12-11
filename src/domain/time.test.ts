@@ -1,5 +1,9 @@
 import {
   addDays,
+  formatItalianDate,
+  formatLocalDateShort,
+  maskItalianDate,
+  parseItalianDate,
   instantToLocalDate,
   instantToLocalTime,
   isoWeekday,
@@ -99,5 +103,42 @@ describe('periodi', () => {
     expect(shiftPeriod(periodContaining('month', '2026-12-15'), 1).key).toBe('2027-01');
     expect(shiftPeriod(periodContaining('week', '2026-12-10'), -1).startOn).toBe('2026-11-30');
     expect(samePeriodLastYear(periodContaining('quarter', '2026-11-30')).key).toBe('2025-T4');
+  });
+});
+
+describe('formatLocalDateShort', () => {
+  it('formato dei mockup', () => {
+    expect(formatLocalDateShort('2026-11-03')).toBe('3 nov 2026');
+  });
+});
+
+describe('date gg/mm/aaaa', () => {
+  it('formatta e interpreta', () => {
+    expect(formatItalianDate('2026-11-03')).toBe('03/11/2026');
+    expect(formatItalianDate(null)).toBe('');
+    expect(parseItalianDate('03/11/2026')).toBe('2026-11-03');
+    expect(parseItalianDate('3.11.2026')).toBe('2026-11-03');
+    expect(parseItalianDate('29/02/2028')).toBe('2028-02-29');
+    expect(parseItalianDate('')).toBeNull();
+  });
+
+  it('rifiuta date inesistenti o fuori formato', () => {
+    for (const bad of [
+      '31/02/2026',
+      '29/02/2026',
+      '00/01/2026',
+      '12/13/2026',
+      '2026-11-03',
+      '1/1/26',
+    ]) {
+      expect(parseItalianDate(bad)).toBeUndefined();
+    }
+  });
+
+  it('inserisce le barre mentre si scrive', () => {
+    expect(maskItalianDate('0')).toBe('0');
+    expect(maskItalianDate('031')).toBe('03/1');
+    expect(maskItalianDate('03112026')).toBe('03/11/2026');
+    expect(maskItalianDate('03/11/2026999')).toBe('03/11/2026');
   });
 });
