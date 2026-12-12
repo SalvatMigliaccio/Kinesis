@@ -283,34 +283,15 @@ flowchart LR
 | `backup/serializer` | Dump di tutte le tabelle in JSON `{format_version, schema_version, app_version, created_at, counts, tables}` + SHA-256; e il percorso inverso. |
 | `backup/kbak` | Formato del file: intestazione (`KINESISBK`, versione, parametri della KDF, `salt_b`, `key_generation`, nonce) + payload gzip cifrato AES-256-GCM. L'intestazione è inclusa nei dati autenticati (AAD), quindi non si può alterare. |
 | `drive/client` | Token (google-signin), cartella "Kinesis Backup" (creata una volta, ID salvato), caricamento *resumable*, elenco, download, eliminazione, `md5Checksum`. Tentativi ripetuti con backoff; errori tipizzati (`offline`, `auth_expired`, `quota`, `unknown`). |
-| `backup/scheduler` | Decide **se** e **quando** eseguire: dopo lo sblocco, se `now − last_success ≥ frequenza`; non più di un tentativo ogni 6 ore in caso di errore. Calcola anche lo stato dell'indicatore (verde, giallo, rosso). |
-| `application/runBackup` | Orchestrazione: snapshot → serializza → cifra → carica → verifica → `backup_log` → pulizia delle copie oltre K. |
+| `domain/backup` | ~~Scheduler del backup automatico~~ (C-12: il backup su Drive è solo manuale). Calcola lo stato dell'indicatore (verde < 7 giorni, giallo < 14, rosso oltre o mai) dall'ultimo backup salvato fuori dal tablet. |
+| `application/runBackup` | Orchestrazione, avviata dal pulsante "Salva su Google Drive": snapshot → serializza → cifra → carica → verifica → `backup_log` → pulizia delle copie oltre K. |
 | `application/restoreBackup` | Pipeline di ripristino (§9.4). |
 
 ### 9.2 Coerenza dello snapshot
 Il dump viene letto **in un'unica transazione di lettura** (snapshot WAL), quindi è coerente anche se nel frattempo l'utente lavora. La cifratura e il caricamento avvengono dopo, fuori dalla transazione.
 
-### 9.3 Esecuzione automatica
-```mermaid
-sequenceDiagram
-    participant LG as LockGate
-    participant SC as Scheduler
-    participant UC as runBackup
-    participant DR as Drive client
-    LG->>SC: sblocco riuscito
-    SC->>SC: backup scaduto? rete? Drive collegato?
-    alt da fare
-        SC->>UC: avvia (priorità bassa, dopo il primo render)
-        UC->>UC: snapshot, JSON, gzip, AES-GCM con backup_key
-        UC->>DR: upload resumable
-        DR-->>UC: fileId + md5Checksum
-        UC->>UC: confronta md5 locale, scrive backup_log
-        UC->>DR: elimina le copie oltre K
-    else Drive scollegato o token scaduto
-        SC-->>LG: stato "Ricollega Google Drive"
-    end
-```
-In più, *(Could)* `expo-background-task` registra lo stesso job, che però può girare solo se la chiave del DB è leggibile con il dispositivo bloccato (accessibilità "dopo il primo sblocco"). 🧪
+### 9.3 Salvataggio su Drive (manuale, C-12)
+Il backup su Drive parte **solo** dal pulsante "Salva su Google Drive": niente esecuzione dopo lo sblocco né task in background. Il flusso è F-08 (05): controllo di rete, collegamento e spazio → blob mancanti → manifesto cifrato con la `backup_key` → verifica dell'`md5Checksum` → `backup_log` → pulizia delle copie oltre K. A ricordare il backup è l'avviso in Home (RF-BAK-05).
 
 ### 9.4 Ripristino
 1. Ottieni il file (Drive o file locale) → leggi l'intestazione → rifiuta se `schema_version` > versione dell'app.

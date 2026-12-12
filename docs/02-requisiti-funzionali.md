@@ -1,6 +1,7 @@
 # 02 — Requisiti funzionali
 
-> Stato: bozza v0.9 — 11/12/2026 (vendita solo su Google Play; recupero del codice con lo sblocco del tablet; backup scaricabile e importabile da un altro dispositivo)
+> Stato: bozza v0.10 — 12/12/2026 (backup su Google Drive solo manuale, ripristino dall'elenco dei backup su Drive: C-12, C-13; pagamenti solo come registro: C-11)
+> v0.9 — 11/12/2026 (vendita solo su Google Play; recupero del codice con lo sblocco del tablet; backup scaricabile e importabile da un altro dispositivo)
 > Priorità **MoSCoW** riferita all'MVP: **Must** (senza questo l'MVP non si rilascia), **Should** (importante, rinviabile di una milestone), **Could** (se avanza tempo), **Won't** (escluso dall'MVP).
 > Criteri di accettazione nel formato *Dato / Quando / Allora*. Milestone: vedi [08-roadmap.md](08-roadmap.md).
 > Le assunzioni (⚠️ A-xx) sono elencate in [07-rischi-e-domande-aperte.md](07-rischi-e-domande-aperte.md).
@@ -152,7 +153,7 @@ App generica per singoli professionisti (C-05).
 
 ### RF-IMP-08 — Impostazioni del backup su Google Drive
 **Priorità:** Must · **Milestone:** M3
-Account Google collegato (con la possibilità di scollegarlo), **frequenza** del backup automatico (settimanale, il default, oppure mensile), numero di copie da conservare su Drive (default 10), pulsante "Esegui backup ora", data ed esito dell'ultimo backup. Vedi RF-BAK.
+Account Google collegato (con la possibilità di scollegarlo), pulsante **"Salva su Google Drive"**, numero di copie da conservare su Drive (default 10), data ed esito dell'ultimo backup. Nessuna frequenza: il backup non è automatico (C-12). Vedi RF-BAK.
 
 ---
 
@@ -669,10 +670,10 @@ I pazienti hanno numeri reali: la fisioterapista invia il promemoria il giorno p
 - **CA3** Si può scollegare l'account: i backup già presenti su Drive restano dove sono.
 - **CA4** Se l'autorizzazione scade o viene revocata, l'app mostra "Ricollega Google Drive" (RF-BAK-05).
 
-### RF-BAK-02 — Backup automatico periodico
+### RF-BAK-02 — Salvataggio del backup su Google Drive
 **Priorità:** Must · **Milestone:** M3
-- **CA1** Con una frequenza **settimanale** (default) o **mensile** (RF-IMP-08), quando il backup è scaduto l'app lo esegue **da sola dopo lo sblocco**, in primo piano e senza bloccare l'uso (con un indicatore discreto). *(Could)* L'app prova anche ad eseguirlo in background, ma non conta su questa possibilità (ADR-11).
-- **CA2** Senza rete il backup viene rimandato e ritentato al prossimo sblocco o al ritorno della connessione, senza messaggi ripetuti.
+> **v0.10 (C-12):** il backup su Drive **non è automatico**: lo salva l'utente con "Salva su Google Drive" (RF-BAK-03 CA1). I vecchi CA1 (backup periodico dopo lo sblocco) e CA2 (riprova senza rete) passano a **Won't**; a ricordare il backup resta l'avviso di RF-BAK-05.
+- **CA2** Senza rete o con l'autorizzazione Google scaduta, il salvataggio fallisce con un messaggio chiaro ("Nessuna connessione", "Ricollega Google Drive") e non lascia file parziali.
 - **CA3** Il file è cifrato con il codice di accesso (RNF-BAK-02) e ha un nome del tipo `kinesis-backup-AAAA-MM-GG-HHmm.kbak`.
 - **CA3b** Il backup comprende **tutti i documenti della cartella clinica** (RF-DOC), già cifrati. Su Drive i documenti si caricano **una sola volta** (backup incrementale, ADR-17): un backup successivo carica solo i documenti nuovi, quindi resta veloce anche con molti allegati.
 - **CA4** Dopo il caricamento l'app verifica che il file su Drive sia integro (confrontando il checksum) prima di registrare il backup come riuscito.
@@ -681,13 +682,13 @@ I pazienti hanno numeri reali: la fisioterapista invia il promemoria il giorno p
 
 ### RF-BAK-03 — Backup manuale
 **Priorità:** Must · **Milestone:** M3
-- **CA1** "Esegui backup ora" crea e carica subito un backup su Drive.
+- **CA1** **"Salva su Google Drive"** crea e carica subito un backup su Drive (solo con l'account collegato, RF-BAK-01), mostrando l'avanzamento; al termine conferma data e dimensione.
 - **CA2** **"Scarica backup"** (D-43) crea un **unico file cifrato** `kinesis-backup-AAAA-MM-GG.kbak` con dati e documenti e lo consegna al sistema: su Android si salva in Download, in una cartella, su una chiavetta USB o su Drive; su iOS in File o iCloud Drive; si può anche inviare per email. Funziona senza Google Drive collegato.
 - **CA3** Prima del download l'app mostra la dimensione stimata e ricorda che il file si apre solo con il **codice di accesso attuale**.
 
 ### RF-BAK-04 — Ripristino completo
 **Priorità:** Must · **Milestone:** M3
-- **CA1** Si può ripristinare al primo avvio (nuovo dispositivo o reinstallazione), dalle impostazioni o dopo una reimpostazione (RF-ACC-05 CA3), **da Google Drive** (elenco dei backup con data e dimensione, il più recente in cima) oppure **importando un file** `.kbak` scaricato (RF-BAK-03 CA2), anche creato su un **altro dispositivo** (confermato D-48: si importa nell'app il backup di un altro dispositivo; un solo profilo per installazione).
+- **CA1** Si può ripristinare al primo avvio (nuovo dispositivo o reinstallazione), dalle impostazioni o dopo una reimpostazione (RF-ACC-05 CA3), **da Google Drive** scegliendo dall'**elenco dei backup** salvati dall'app (data e dimensione, il più recente in cima; confermato C-13) oppure **importando un file** `.kbak` scaricato (RF-BAK-03 CA2), anche creato su un **altro dispositivo** (confermato D-48: si importa nell'app il backup di un altro dispositivo; un solo profilo per installazione).
 - **CA2** Va inserito il **codice di accesso valido al momento del backup**. Con un codice errato il ripristino fallisce senza modificare nulla.
 - **CA3** Prima di sostituire i dati, l'app mostra un riepilogo (data del backup, numero di pazienti, appuntamenti, pagamenti e documenti, dimensione da scaricare) e chiede conferma. Dalle impostazioni crea prima un backup di sicurezza dei dati attuali.
 - **CA4** Il ripristino è atomico: se fallisce a metà (anche durante il download dei documenti), i dati precedenti restano intatti. Ogni documento scaricato viene verificato con il suo checksum.
@@ -696,7 +697,7 @@ I pazienti hanno numeri reali: la fisioterapista invia il promemoria il giorno p
 
 ### RF-BAK-05 — Avviso di backup scaduto
 **Priorità:** Must · **Milestone:** M3
-- **CA1** Se l'ultimo backup riuscito è più vecchio della frequenza scelta più 3 giorni di tolleranza (cioè 10 giorni con frequenza settimanale, 33 con mensile), oppure non è mai stato fatto e ci sono dati, all'apertura compare un avviso non bloccante con "Fai backup ora". ⚠️ A-31: l'avviso a 7 giorni della richiesta originale è adattato alla frequenza scelta.
+- **CA1** Se l'ultimo backup salvato fuori dal tablet (Drive o file) ha più di **7 giorni**, oppure non è mai stato fatto, la Home mostra un avviso non bloccante con il pulsante per salvarlo (giallo fino a 14 giorni, rosso oltre). Poiché il backup non è automatico (C-12), è questo avviso a ricordarlo.
 - **CA2** Se Drive è scollegato o l'autorizzazione è scaduta, l'avviso lo dice esplicitamente ("Ricollega Google Drive").
 - **CA3** Un indicatore nelle impostazioni (verde, giallo o rosso) mostra lo stato del backup.
 
@@ -723,7 +724,7 @@ I pazienti hanno numeri reali: la fisioterapista invia il promemoria il giorno p
 | **Cartella clinica**: allegati PDF e immagini da file o fotocamera, tipizzati, cifrati, inclusi nel backup (v0.5) | RF-DOC-01…09, RF-BAK-02 CA3b, RNF-SEC-13/14, RNF-PRI |
 | 6. Promemoria WhatsApp il giorno prima | RF-PRO-01…04, RF-IMP-05 |
 | RNF Sicurezza: PIN, password, biometria, blocco; screenshot consentiti | RF-ACC-01…04, RF-IMP-06, RNF-SEC |
-| RNF Backup: Google Drive automatico settimanale o mensile | RF-BAK-01…05, RF-IMP-08, RNF-BAK |
+| RNF Backup: Google Drive ~~automatico settimanale o mensile~~ → **salvataggio manuale** su Drive con account collegato e ripristino dall'elenco (C-12, C-13) | RF-BAK-01…05, RF-IMP-08, RNF-BAK |
 | **Mockup v0.6**: Home, scheda a 4 tab, elenco con filtri, anagrafica estesa, prestazioni con tipo, documenti multi-immagine, report con grafico e filtro paziente | RF-HOM-01, RF-SCH-04, RF-PAZ-08, RF-PAZ-01, RF-IMP-04, RF-DOC-02, RF-REP-11 — scostamenti in [10](10-revisione-mockup.md) |
 | **Decisioni v0.7** sugli scostamenti: disdette eliminate (C-01), bonifico ammesso (C-02), export Excel/CSV/PDF (C-03), nessun orario (C-04), app per singoli professionisti (C-05), settimana obbligatoria (C-06), N rate (C-07), Home (C-09), prezzo concordato (C-10) | RF-CAL-15, RF-PAG-02, RF-REP-06, RF-IMP-09, RF-REP-01, RF-PIA-07, RF-HOM-01, RF-IMP-04 |
 | **Decisioni v0.9**: nuovo codice con lo sblocco del tablet (niente codice di recupero), backup scaricabile e importabile da un altro dispositivo; vendita solo su Google Play | RF-ACC-05, RF-ACC-06 (Won't), RF-BAK-03, RF-BAK-04, RF-IMP-10, RNF-DIS |

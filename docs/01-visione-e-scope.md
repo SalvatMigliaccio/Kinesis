@@ -25,7 +25,7 @@ Un'app per **tablet e smartphone Android**, **venduta su Google Play** (acquisto
 4. produrre resoconti settimanali, mensili, trimestrali, annuali e per paziente, ed esportare gli incassi in Excel, CSV o PDF per il commercialista;
 5. inviare promemoria tramite WhatsApp con un tocco, senza invii automatici.
 
-Tutti i dati restano **sul dispositivo**, cifrati e protetti da PIN o password e biometria. Non esiste un server nostro: l'unica copia esterna è il **backup cifrato** che l'app carica automaticamente sul **Google Drive** della fisioterapista.
+Tutti i dati restano **sul dispositivo**, cifrati e protetti da PIN o password e biometria. Non esiste un server nostro: l'unica copia esterna è il **backup cifrato** che la fisioterapista salva, con un tocco, sul **suo Google Drive** (collegando l'app al suo account Google) oppure su un file (C-12).
 
 ## 3. Utente e contesto d'uso
 
@@ -47,7 +47,7 @@ Tutti i dati restano **sul dispositivo**, cifrati e protetti da PIN o password e
 | MS-01 | Tocchi per creare un appuntamento per un paziente esistente da uno slot libero | ≤ 3 (slot → paziente → conferma) |
 | MS-02 | Tocchi per segnare pagata una seduta svolta | ≤ 2 |
 | MS-03 | Tempo per aprire l'app (sblocco biometrico) e vedere la giornata | < 3 s |
-| MS-04 | Giorni senza un backup riuscito su Drive | ≤ frequenza scelta + 3 giorni |
+| MS-04 | Giorni senza un backup salvato fuori dal tablet (Drive o file) | ≤ 7 (avviso in Home dopo 7 giorni) |
 | MS-05 | Perdita di dati dopo un aggiornamento dell'app | 0 |
 | MS-06 | Abbandono dell'agenda cartacea | Entro 1 mese dal rilascio di M4 |
 
@@ -67,7 +67,7 @@ Tutti i dati restano **sul dispositivo**, cifrati e protetti da PIN o password e
 - **Promemoria WhatsApp del giorno prima**, con una lista degli appuntamenti di domani.
 - Promemoria via WhatsApp con un messaggio precompilato.
 - Sicurezza: sblocco con **PIN o password** e **biometria**, blocco automatico, database cifrato. Screenshot consentiti.
-- **Backup cifrato automatico su Google Drive** (settimanale o mensile), **documenti della cartella compresi** (incrementale), backup manuale, ripristino completo anche su un nuovo dispositivo, avviso di backup scaduto.
+- **Backup cifrato su Google Drive** salvato **a mano** dopo aver collegato l'account Google (nessun backup automatico, C-12), **documenti della cartella compresi** (incrementale); backup su file; ripristino completo anche su un nuovo dispositivo, scegliendo il backup dall'**elenco di quelli su Drive** (C-13) o da un file; avviso di backup scaduto.
 
 ## 6. Fuori scope (MVP)
 
@@ -111,5 +111,5 @@ Tutti i dati restano **sul dispositivo**, cifrati e protetti da PIN o password e
 | **Incassato (cassa)** | Somma dei pagamenti, calcolata sulla data di incasso. È la base dei report MVP. |
 | **Slot / riga della griglia** | Intervallo di tempo del calendario, di durata configurabile (es. 30 minuti); serve solo per visualizzare e agganciare gli orari. |
 | **Archiviazione** | Disattivazione di un paziente o di un tipo di trattamento: resta nello storico ma è nascosto dalle liste operative. |
-| **Backup** | File cifrato con tutti i dati dell'app, caricato automaticamente su Google Drive (o esportato su file) e ripristinabile su qualsiasi dispositivo. |
+| **Backup** | File cifrato con tutti i dati dell'app, salvato a mano su Google Drive (o esportato su file) e ripristinabile su qualsiasi dispositivo. |
 | **Codice di accesso** | PIN (≥ 6 cifre) o password (≥ 8 caratteri) che sblocca l'app e cifra i backup. La biometria è un modo aggiuntivo di sbloccare l'app. |

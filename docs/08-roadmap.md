@@ -56,12 +56,12 @@ gantt
 - ⚠️ Prima prova d'uso con la fisioterapista, **solo con dati di prova**.
 
 ## M3 — Backup su Google Drive e ripristino (≈ 3 settimane) — *prerequisito per l'uso reale*
-- Collegamento di Drive; backup automatico settimanale o mensile dopo lo sblocco; backup manuale; mantenimento delle ultime K copie; verifica del checksum.
+- Collegamento di Drive all'account Google; **"Salva su Google Drive" manuale** (nessun backup automatico, C-12); mantenimento delle ultime K copie; verifica del checksum.
 - **Formato manifesto + blob già pronto per i documenti** (ADR-17, spike G), anche se i documenti arrivano in M6: così il formato del backup non cambia più tardi. Controllo della quota Drive.
-- Esportazione su file / USB (Should); ripristino da Drive o da file, atomico, con migrazioni; avviso di backup scaduto; backup prima delle migrazioni.
+- Esportazione su file / USB (Should); ripristino **dall'elenco dei backup su Drive** (C-13) o da file, atomico, con migrazioni; avviso di backup scaduto; backup prima delle migrazioni.
 - **Recupero dell'accesso**: "Ho dimenticato il codice" (biometria, sblocco del tablet con backup immediato, reset totale + importazione) e controllo del blocco schermo al primo avvio (ADR-20); **"Scarica backup"** su file e importazione da file anche tra Android e iOS.
 - **RF:** RF-BAK-01…05, RF-IMP-08, RF-ACC-01 CA5–CA6, RF-ACC-05. **RNF:** RNF-BAK-01…17, RNF-SEC-10, RNF-SEC-17.
-- **DoD:** test "backup su Drive → disinstallazione → reinstallazione → ripristino da Drive" sul tablet reale e su un secondo dispositivo; un backup di M2 si ripristina su M3; un codice errato non modifica nulla; il backup automatico funziona dopo 2 settimane senza intervento (token rinnovati).
+- **DoD:** test "backup su Drive → disinstallazione → reinstallazione → ripristino da Drive" sul tablet reale e su un secondo dispositivo; un backup di M2 si ripristina su M3; un codice errato non modifica nulla; "Salva su Google Drive" funziona ancora dopo 2 settimane senza ricollegare l'account (token rinnovati).
 - ✅ **Da qui in poi l'app può contenere dati reali.**
 
 ## M4 — Pagamenti e scheda paziente (≈ 3 settimane)

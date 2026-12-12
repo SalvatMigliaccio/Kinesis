@@ -79,6 +79,14 @@ Tabella originale degli scostamenti, per riferimento:
 | **C-09** | **Home** come prima schermata. | Finora la prima schermata era il calendario. | Adottare la Home (N-02); il calendario resta a un tocco. |
 | **C-10** | "**Proponibile in un percorso**" con un prezzo scontato (es. 10 a € 540). | Il prezzo si concorda riga per riga nel percorso. | Aggiungere al listino un **prezzo per percorso** facoltativo, proposto nelle righe (Could). |
 
+### Decisioni successive — 12/12/2026
+
+| ID | Decisione | Effetto sui documenti |
+|---|---|---|
+| C-11 | **Pagamenti solo come registro**: l'app annota gli incassi avvenuti (contanti, carta col POS della professionista, bonifico) e calcola saldi e residui. **Non è un'app di pagamento**: niente elaborazione di pagamenti, POS integrati, pagamenti online o link di pagamento. | RF-PAG (già così), 01 §6 |
+| C-12 | **Google Drive solo manuale**: l'utente collega l'app al suo account Google e salva il backup con "Salva su Google Drive". Nessun backup automatico né frequenza. | RF-BAK-02 (CA1/CA2 Won't), RF-BAK-03, RF-BAK-05, RF-IMP-08, RNF-BAK-10/11/12, ADR-11, F-08, R-03, M3 |
+| C-13 | **Ripristino dall'elenco dei backup su Drive** dentro l'app (oltre all'importazione da file). | RF-BAK-04 CA1, ADR-11, M3 |
+
 ## 5. Elementi presenti nei requisiti ma assenti dai mockup
 
 Non sono contraddizioni, ma conviene verificarli in un giro successivo di mockup: generazione con **anteprima** e scelta di giorni e orari (RF-PIA-02 CA1–CA4), **registrazione di anticipo e rate** e stato delle rate (RF-PIA-07), **visualizzatore protetto** dei documenti (RF-DOC-05), **cestino** (RF-DOC-06), **Impostazioni** (sicurezza, backup, promemoria), **Promemoria di domani** (RF-PRO-03), **elenco da incassare** (RF-REP-04), **sblocco e primo avvio** (RF-ACC).

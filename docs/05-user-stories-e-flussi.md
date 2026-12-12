@@ -138,7 +138,7 @@ flowchart TD
     I --> J0[Tipo di studio: Fisioterapia, Medico, Psicologia, Nutrizione, Osteopatia, Altro]
     J0 --> J1[Pazienti, Clienti o Assistiti]
     J1 --> J[Prestazioni proposte dal modello: completa i prezzi]
-    J --> K[Collega Google Drive per il backup automatico]
+    J --> K[Collega Google Drive per salvare i backup]
     K -- Più tardi --> M
     K -- Collega --> M[Calendario di oggi]
 ```
@@ -277,25 +277,23 @@ flowchart TD
     J --> K[Condivisione: email, WhatsApp, Drive]
 ```
 
-### F-08 — Backup automatico su Google Drive (documenti compresi)
+### F-08 — Salvataggio del backup su Google Drive (documenti compresi)
+> v0.10 (C-12): il backup su Drive parte solo dal pulsante; nessun backup automatico.
 ```mermaid
 flowchart TD
-    A[Sblocco riuscito] --> B{Backup scaduto per la frequenza scelta?}
-    B -- No --> Z[Uso normale]
-    B -- Sì --> C{Drive collegato e rete disponibile?}
-    C -- No rete --> R[Riprova al prossimo sblocco] --> Z
-    C -- Drive scollegato o token scaduto --> W[Avviso: Ricollega Google Drive] --> Z
+    A[Tocco su Salva su Google Drive] --> C{Drive collegato e rete disponibile?}
+    C -- No rete --> R[Messaggio: nessuna connessione]
+    C -- Drive scollegato o token scaduto --> W[Messaggio: Ricollega Google Drive]
     C -- Sì --> Q{Spazio libero su Drive sufficiente?}
-    Q -- No --> W2[Avviso: spazio Drive insufficiente] --> Z
+    Q -- No --> W2[Avviso: spazio Drive insufficiente]
     Q -- Sì --> D1[Documenti nuovi: hash non presenti in backup_blob]
     D1 --> D2[Carica solo quei file cifrati in allegati]
     D2 --> D[Dump JSON delle tabelle, chiavi dei documenti comprese]
     D --> E[AES-256-GCM con la chiave del backup dal secure storage]
     E --> F[Carica il manifesto per ultimo]
     F --> G{Checksum uguale?}
-    G -- No --> R
+    G -- No --> R2[Messaggio: salvataggio non riuscito, riprova]
     G -- Sì --> H[Salva l'esito, tiene le ultime K copie, cancella i documenti non più citati]
-    H --> Z
 ```
 
 ### F-09 — Ripristino su un nuovo dispositivo

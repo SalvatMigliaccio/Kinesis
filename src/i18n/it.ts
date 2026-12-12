@@ -231,7 +231,7 @@ export const it = {
     downloaded: (name: string) => `Backup pronto: ${name}.`,
     shareUnavailable: 'La condivisione dei file non è disponibile su questo dispositivo.',
     driveSoon:
-      'Il backup automatico su Google Drive arriverà con il collegamento all’account Google.',
+      'Presto potrai collegare il tuo account Google e salvare il backup su Google Drive con un tocco.',
     restoreTitle: 'Ripristina da un file',
     restoreIntro:
       'Sostituisce tutti i dati di questo tablet con quelli del backup. Prima viene salvata una copia di sicurezza dei dati attuali.',

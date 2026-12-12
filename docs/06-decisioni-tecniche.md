@@ -18,7 +18,7 @@
 | ADR-08 | Stato e accesso ai dati nella UI | Query reattive Drizzle (`useLiveQuery`) + Zustand per lo stato UI; dominio puro separato | Proposta |
 | ADR-09 | Build, distribuzione, aggiornamenti | APK via EAS per i test, AAB su Google Play per la distribuzione (ADR-19); OTA solo per correzioni JS senza migrazioni | Accettata |
 | ADR-10 | Export degli incassi | XLSX, CSV e PDF per mese, trimestre o anno (Paziente, Importo) | Proposta |
-| ADR-11 | Destinazione del backup | Google Drive API (`drive.file`) dall'app, senza server; automatico dopo lo sblocco; file locale come alternativa | Proposta (spike) |
+| ADR-11 | Destinazione del backup | Google Drive API (`drive.file`) dall'app, senza server; **salvataggio manuale** (C-12) e ripristino dall'elenco su Drive; file locale come alternativa | Proposta (spike) |
 | ADR-12 | Struttura del codice | Livelli UI → casi d'uso → dominio puro; dati e infrastruttura dietro i casi d'uso; regole di confine in lint | Accettata |
 | ADR-13 | Migrazioni | Migratore proprio sul journal di drizzle-kit con `migrateTo(n)` e `PRAGMA user_version` | Proposta (spike) |
 | ADR-14 | Riconciliazione dei pagamenti del piano | Funzione idempotente `reconcilePlan` eseguita dopo ogni modifica a un piano (prima `reconcileSeries` sui cicli) | Accettata |
@@ -186,12 +186,12 @@
 
 ## ADR-11 — Backup su Google Drive
 
-**Contesto.** L'utente vuole che il backup vada **su Google Drive in automatico**, ogni settimana o ogni mese. Vincolo: nessun server nostro.
+**Contesto.** L'utente vuole poter **salvare il backup sul proprio Google Drive** collegando l'app al suo account Google. ~~In automatico, ogni settimana o ogni mese~~: **v0.10 (C-12)**, il salvataggio è solo manuale, con un pulsante; il ripristino sceglie dall'elenco dei backup su Drive (C-13). Vincolo: nessun server nostro.
 
 **Decisione (proposta, spike in M0).**
 - **Accesso**: `@react-native-google-signin/google-signin` (richiede una development build) con lo scope **`https://www.googleapis.com/auth/drive.file`**, che dà accesso solo ai file creati dall'app. Si chiede l'autorizzazione offline per ottenere token rinnovabili.
 - **Chiamate**: Drive API v3 direttamente dall'app (`fetch` con il token di accesso): creazione della cartella "Kinesis Backup", caricamento *resumable*, elenco dei file, download, eliminazione delle copie in eccesso. Il controllo di integrità usa il campo `md5Checksum` restituito da Drive.
-- **Quando**: dopo lo sblocco, se il backup è scaduto (RNF-BAK-11). In più, *(Could)* un task in background con `expo-background-task`, senza contarci.
+- **Quando**: solo quando l'utente tocca "Salva su Google Drive" (C-12). Niente backup dopo lo sblocco né task in background.
 - **Progetto Google Cloud**: un client OAuth Android legato al nome del pacchetto e all'impronta SHA-1 del **keystore di firma EAS** (e uno iOS in seguito). La schermata di consenso va **pubblicata in produzione**: in stato "Testing" le autorizzazioni scadono dopo 7 giorni. Da verificare se `drive.file` è classificato come scope non sensibile e quindi non richiede la verifica di Google (T-06).
 - **Alternativa locale**: esportazione su file tramite Storage Access Framework (`expo-file-system`) e ripristino con `expo-document-picker` (RF-BAK-03 CA2).
 
@@ -200,7 +200,7 @@
 **Alternative scartate.**
 - *`drive.appdata` (cartella nascosta dell'app)*: i file non sono visibili all'utente, che non può scaricarli a mano, e vengono cancellati se l'utente revoca l'accesso. `drive.file` è più trasparente.
 - *Scope `drive` completo*: eccessivo e soggetto a verifica obbligatoria.
-- *Solo condivisione manuale verso Drive*: non permette il backup automatico richiesto.
+- *Solo condivisione manuale verso Drive* (foglio di condivisione di Android): resta disponibile con "Scarica backup", ma non permette di elencare i backup dentro l'app per il ripristino (C-13).
 - *Un nostro server che inoltra a Drive*: viola il vincolo "nessun backend".
 
 **Conseguenze.** L'app ha bisogno di rete solo per il backup (RNF-SEC-08) e per aprire WhatsApp. La notifica locale dei promemoria (RF-PRO-04) usa `expo-notifications` in sola modalità locale, senza push. Va mantenuto un progetto Google Cloud (gratuito). Se cambia il keystore di firma, il login Google smette di funzionare finché non si aggiorna l'impronta SHA-1 (R-08). Google conserva solo file cifrati (RNF-PRI-01).
