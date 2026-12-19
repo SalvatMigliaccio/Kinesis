@@ -67,7 +67,7 @@ type Panel =
   | { kind: 'date' }
   | null;
 
-const TABLES = ['appointment', 'patient', 'treatment_type', 'payment'] as const;
+const TABLES = ['appointment', 'patient', 'treatment_type', 'payment', 'treatment_plan'] as const;
 
 const toLocalDate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

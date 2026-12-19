@@ -28,7 +28,14 @@ import {
   deleteAllocationsOfItems,
   setAllocationAmount,
 } from '../data/repositories/payments';
+import { planIdsOfItems } from '../data/repositories/plans';
 import type { AppContext } from './context';
+import { reconcilePlan } from './plans';
+
+/** Riconcilia i percorsi toccati da una modifica (ordine di copertura, voci eliminate). */
+function reconcilePlans(ctx: AppContext, planIds: readonly string[]): void {
+  for (const planId of new Set(planIds)) reconcilePlan(ctx, planId);
+}
 
 export type AppointmentSaveResult =
   { ok: true; id: string } | { ok: false; errors: (AppointmentError | 'not_found')[] };
@@ -101,7 +108,9 @@ export function updateAppointment(
       notes: input.notes?.trim() || null,
       updatedAt: now,
     });
+    const plansBefore = planIdsOfItems(tx, id);
     keepItemsAndPayments(c, id, input, now, row.patientId !== input.patientId);
+    reconcilePlans(c, [...plansBefore, ...planIdsOfItems(tx, id)]);
   });
   return { ok: true, id };
 }
@@ -185,6 +194,7 @@ export function moveAppointment(
     endAt: end,
     updatedAt: ctx.now().toISOString(),
   });
+  reconcilePlans(ctx, planIdsOfItems(ctx.db, id));
   return { ok: true, previous: { startAt: row.startAt, endAt: row.endAt } };
 }
 
@@ -241,7 +251,9 @@ export function deleteAppointment(ctx: AppContext, id: string): DeleteAppointmen
   if (!row) return { ok: false, reason: 'not_found' };
   const items = getAppointmentItems(ctx.db, id);
   const paidCents = allocatedOnAppointment(ctx.db, id);
+  const plans = planIdsOfItems(ctx.db, id);
   deleteAppointmentRow(ctx.db, id);
+  reconcilePlans(ctx, plans);
   return { ok: true, snapshot: { appointment: row, items }, paidCents };
 }
 
@@ -250,6 +262,10 @@ export function restoreAppointment(ctx: AppContext, snapshot: DeletedAppointment
   ctx.db.transaction((tx) => {
     insertAppointment(tx, snapshot.appointment);
     insertAppointmentItems(tx, snapshot.items);
+    reconcilePlans(
+      { ...ctx, db: tx as unknown as AppContext['db'] },
+      planIdsOfItems(tx, snapshot.appointment.id),
+    );
   });
 }
 

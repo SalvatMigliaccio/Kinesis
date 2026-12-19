@@ -175,3 +175,106 @@ export function expectedEndOn(input: Omit<GenerateInput, 'limit'>): LocalDate | 
   const sessions = generatePlanSessions(input);
   return sessions.at(-1)?.date ?? null;
 }
+
+export type PlanPaymentMode = 'per_session' | 'upfront' | 'installments';
+
+export interface PlanLineInput {
+  treatmentTypeId: string;
+  sessionsCount: number;
+  agreedPriceCents: Cents;
+  durationMin: number;
+}
+
+export interface PlanInput {
+  title: string;
+  startOn: LocalDate;
+  weeklyFrequency: number;
+  paymentMode: PlanPaymentMode;
+  notes?: string | null;
+  lines: PlanLineInput[];
+  /** Solo per la modalità a rate: numero, cadenza e scadenze (somma = totale). */
+  installments?: { dueOn: LocalDate; amountCents: Cents }[];
+}
+
+export type PlanError =
+  | 'title_required'
+  | 'title_too_long'
+  | 'start_invalid'
+  | 'frequency_invalid'
+  | 'lines_required'
+  | 'line_duplicate'
+  | 'sessions_invalid'
+  | 'price_invalid'
+  | 'duration_invalid'
+  | 'installments_count'
+  | 'installments_total'
+  | 'installments_invalid';
+
+/** Validazione del modulo del percorso (RF-PIA-01, RF-PIA-07 CA1). */
+export function validatePlan(input: PlanInput): PlanError[] {
+  const errors: PlanError[] = [];
+  const title = input.title.trim();
+  if (!title) errors.push('title_required');
+  if (title.length > 80) errors.push('title_too_long');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startOn) || Number.isNaN(Date.parse(input.startOn)))
+    errors.push('start_invalid');
+  if (
+    !Number.isInteger(input.weeklyFrequency) ||
+    input.weeklyFrequency < 1 ||
+    input.weeklyFrequency > 7
+  )
+    errors.push('frequency_invalid');
+  if (input.lines.length === 0) errors.push('lines_required');
+  const ids = input.lines.map((l) => l.treatmentTypeId);
+  if (new Set(ids).size !== ids.length) errors.push('line_duplicate');
+  if (
+    input.lines.some(
+      (l) => !Number.isInteger(l.sessionsCount) || l.sessionsCount < 1 || l.sessionsCount > 200,
+    )
+  )
+    errors.push('sessions_invalid');
+  if (input.lines.some((l) => !Number.isInteger(l.agreedPriceCents) || l.agreedPriceCents < 0))
+    errors.push('price_invalid');
+  if (
+    input.lines.some(
+      (l) => !Number.isInteger(l.durationMin) || l.durationMin < 5 || l.durationMin > 240,
+    )
+  )
+    errors.push('duration_invalid');
+  if (input.paymentMode === 'installments') {
+    const list = input.installments ?? [];
+    if (list.length < 2) errors.push('installments_count');
+    else if (
+      list.some(
+        (i) =>
+          !Number.isInteger(i.amountCents) ||
+          i.amountCents <= 0 ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(i.dueOn),
+      )
+    )
+      errors.push('installments_invalid');
+    else {
+      const total = sum(
+        input.lines.map((l) => (l.sessionsCount > 0 ? l.sessionsCount * l.agreedPriceCents : 0)),
+      );
+      if (sum(list.map((i) => i.amountCents)) !== total) errors.push('installments_total');
+    }
+  }
+  return errors;
+}
+
+/** Numero della seduta nella sua riga, in ordine di data (RF-PIA-03 CA3): "Seduta 4 di 10". */
+export function sessionNumbers(
+  items: readonly { itemId: string; lineId: string; startAt: string }[],
+): Map<string, number> {
+  const out = new Map<string, number>();
+  const counters = new Map<string, number>();
+  for (const i of [...items].sort((a, b) =>
+    a.startAt === b.startAt ? (a.itemId < b.itemId ? -1 : 1) : a.startAt < b.startAt ? -1 : 1,
+  )) {
+    const n = (counters.get(i.lineId) ?? 0) + 1;
+    counters.set(i.lineId, n);
+    out.set(i.itemId, n);
+  }
+  return out;
+}

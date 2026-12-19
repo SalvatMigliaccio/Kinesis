@@ -1,4 +1,6 @@
 import {
+  sessionNumbers,
+  validatePlan,
   expectedEndOn,
   generatePlanSessions,
   minSessionsCount,
@@ -195,5 +197,79 @@ describe('planProgress', () => {
     expect(p.lines[0]).toMatchObject({ overbooked: 1, toBook: 0 });
     expect(p.fullyBooked).toBe(true);
     expect(p.completed).toBe(true);
+  });
+});
+
+describe('validazione del percorso e numero della seduta', () => {
+  const line = {
+    treatmentTypeId: 't1',
+    sessionsCount: 10,
+    agreedPriceCents: 4500,
+    durationMin: 45,
+  };
+  const base = {
+    title: 'Spalla dx',
+    startOn: '2027-01-11',
+    weeklyFrequency: 2,
+    paymentMode: 'per_session' as const,
+    lines: [line],
+  };
+
+  it('accetta un percorso a seduta e uno a rate con la somma giusta', () => {
+    expect(validatePlan(base)).toEqual([]);
+    expect(
+      validatePlan({
+        ...base,
+        paymentMode: 'installments',
+        installments: [
+          { dueOn: '2027-01-11', amountCents: 22500 },
+          { dueOn: '2027-02-11', amountCents: 22500 },
+        ],
+      }),
+    ).toEqual([]);
+  });
+
+  it('segnala gli errori', () => {
+    expect(
+      validatePlan({
+        ...base,
+        title: ' ',
+        weeklyFrequency: 8,
+        lines: [line, { ...line, sessionsCount: 0, durationMin: 2 }],
+      }),
+    ).toEqual([
+      'title_required',
+      'frequency_invalid',
+      'line_duplicate',
+      'sessions_invalid',
+      'duration_invalid',
+    ]);
+    expect(validatePlan({ ...base, lines: [] })).toEqual(['lines_required']);
+    expect(
+      validatePlan({
+        ...base,
+        paymentMode: 'installments',
+        installments: [{ dueOn: '2027-01-11', amountCents: 45000 }],
+      }),
+    ).toEqual(['installments_count']);
+    expect(
+      validatePlan({
+        ...base,
+        paymentMode: 'installments',
+        installments: [
+          { dueOn: '2027-01-11', amountCents: 20000 },
+          { dueOn: '2027-02-11', amountCents: 20000 },
+        ],
+      }),
+    ).toEqual(['installments_total']);
+  });
+
+  it('numera le sedute per riga in ordine di data', () => {
+    const n = sessionNumbers([
+      { itemId: 'b', lineId: 'L1', startAt: '2027-01-14T08:00:00Z' },
+      { itemId: 'a', lineId: 'L1', startAt: '2027-01-11T08:00:00Z' },
+      { itemId: 'c', lineId: 'L2', startAt: '2027-01-12T08:00:00Z' },
+    ]);
+    expect([n.get('a'), n.get('b'), n.get('c')]).toEqual([1, 2, 1]);
   });
 });

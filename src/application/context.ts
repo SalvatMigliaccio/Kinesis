@@ -23,4 +23,5 @@ export type TableName =
   | 'appointment'
   | 'backup_log'
   | 'payment'
-  | 'calendar_closure';
+  | 'calendar_closure'
+  | 'treatment_plan';

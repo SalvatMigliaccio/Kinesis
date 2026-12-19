@@ -123,7 +123,7 @@ export function deletePayment(ctx: AppContext, id: string): boolean {
 
 /** Quanto resta da incassare su una seduta, con le voci aperte. */
 export function appointmentBalance(ctx: AppContext, appointmentId: string) {
-  const items = appointmentItemBalances(ctx.db, appointmentId);
+  const items = appointmentItemBalances(ctx.db, appointmentId, false);
   const due = sum(items.map((i) => i.dueCents));
   const paid = sum(items.map((i) => Math.min(i.dueCents, i.allocatedCents)));
   return { items, dueCents: due, paidCents: paid, residualCents: Math.max(0, due - paid) };

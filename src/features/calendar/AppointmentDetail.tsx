@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 
 import { patientCredit } from '../../application/payments';
+import { itemsPlanInfo } from '../../application/plans';
 import { appContext } from '../../application/runtime';
 import type { AppointmentView } from '../../data/repositories/appointments';
 import { appointmentTotal, durationMinutes, needsUpdate } from '../../domain/appointments';
@@ -86,8 +87,19 @@ export function AppointmentDetail({
   const p = it.payments;
   const total = appointmentTotal(appointment.items);
   const pay = appointmentPayment(appointment);
+  const planInfo = itemsPlanInfo(appContext(), appointment.items);
+  // Le voci dei percorsi anticipati o a rate si pagano sul percorso (RF-PIA-06 CA1).
+  const onPlan = (itemId: string) => {
+    const mode = planInfo.get(itemId)?.mode;
+    return mode === 'upfront' || mode === 'installments';
+  };
+  const payableResidual = sum(
+    appointment.items
+      .filter((i) => !onPlan(i.id))
+      .map((i) => Math.max(0, i.dueCents - i.paidCents)),
+  );
   const paid = pay.paid;
-  const credit = pay.residual > 0 ? patientCredit(appContext(), appointment.patientId) : 0;
+  const credit = payableResidual > 0 ? patientCredit(appContext(), appointment.patientId) : 0;
   const phoneDigits = appointment.phoneE164?.replace(/\D/g, '');
 
   return (
@@ -106,7 +118,19 @@ export function AppointmentDetail({
         {appointment.items.map((i) => (
           <View key={i.id} style={styles.item}>
             <View style={[styles.swatch, { backgroundColor: serviceColor(i.color).bg }]} />
-            <Text style={styles.itemName}>{i.treatmentName}</Text>
+            <View style={styles.flex}>
+              <Text style={styles.itemName}>{i.treatmentName}</Text>
+              {planInfo.get(i.id) ? (
+                <Text style={styles.itemSub}>
+                  {it.plans.sessionOf(
+                    planInfo.get(i.id)!.number,
+                    planInfo.get(i.id)!.of,
+                    planInfo.get(i.id)!.title,
+                  )}
+                  {onPlan(i.id) ? ` · ${it.plans.coveredByPlan}` : ''}
+                </Text>
+              ) : null}
+            </View>
             <Text style={styles.price}>{formatEuro(i.dueCents)}</Text>
           </View>
         ))}
@@ -124,17 +148,19 @@ export function AppointmentDetail({
             {p.paid}: {formatEuro(pay.paid)} · {p.residual}: {formatEuro(pay.residual)}
           </Body>
           <Row wrap>
-            {pay.residual > 0 ? (
-              <Button label={p.markPaid(formatEuro(pay.residual))} onPress={onMarkPaid} />
+            {payableResidual > 0 ? (
+              <Button label={p.markPaid(formatEuro(payableResidual))} onPress={onMarkPaid} />
             ) : null}
             {credit > 0 ? (
               <Button
-                label={p.useCredit(formatEuro(Math.min(credit, pay.residual)))}
+                label={p.useCredit(formatEuro(Math.min(credit, payableResidual)))}
                 variant="tonal"
                 onPress={onUseCredit}
               />
             ) : null}
-            <Button label={p.record} variant="text" onPress={onRecordPayment} />
+            {payableResidual > 0 || pay.residual === 0 ? (
+              <Button label={p.record} variant="text" onPress={onRecordPayment} />
+            ) : null}
           </Row>
         </View>
       ) : null}
@@ -195,6 +221,8 @@ const styles = StyleSheet.create({
   price: { fontFamily: fontFamily.medium, fontSize: font.body, color: colors.text },
   totalLabel: { fontFamily: fontFamily.semibold },
   payment: { gap: spacing.xs },
+  flex: { flex: 1 },
+  itemSub: { fontFamily: fontFamily.regular, fontSize: font.small, color: colors.textMuted },
   danger: {
     marginTop: spacing.md,
     paddingTop: spacing.md,

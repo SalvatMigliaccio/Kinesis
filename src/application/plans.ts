@@ -1,0 +1,420 @@
+/**
+ * Casi d'uso dei percorsi (RF-PIA-01, 02, 04, 06, 07; RF-PAG-05).
+ * I pagamenti restano un registro degli incassi (C-11): anticipi e rate si annotano sul percorso
+ * e coprono da soli le sedute in ordine di data (`reconcilePlan`, ADR-14, idempotente).
+ */
+import {
+  insertAppointment,
+  insertAppointmentItems,
+  listAppointmentsBetween,
+} from '../data/repositories/appointments';
+import { getPatient, updatePatientRow } from '../data/repositories/patients';
+import {
+  deleteAllocationPair,
+  deletePaymentRow,
+  getPayment,
+  insertAllocations,
+  insertPayment,
+  lastPaymentMethod,
+  setAllocationAmount,
+} from '../data/repositories/payments';
+import {
+  coveredByOthers,
+  getPlan,
+  insertInstallments,
+  insertPlan,
+  insertPlanLines,
+  listPatientPlans,
+  planInstallments,
+  planIdOfLine,
+  planItems,
+  planLines,
+  planPaymentAllocations,
+  planPayments,
+  updatePlanRow,
+  type PlanLineView,
+  type PlanRow,
+} from '../data/repositories/plans';
+import { availableOnPlan, diffAllocations, planCoverage } from '../domain/allocation';
+import {
+  installmentBalance,
+  installmentStatuses,
+  nextInstallmentToPay,
+  type InstallmentStatus,
+} from '../domain/installments';
+import { sum } from '../domain/money';
+import type { PaymentMethod } from '../domain/payments';
+import {
+  generatePlanSessions,
+  planProgress,
+  planTotal,
+  sessionNumbers,
+  validatePlan,
+  type GeneratedSession,
+  type PlanError,
+  type PlanInput,
+  type PlanProgress,
+  type WeeklySlot,
+} from '../domain/plans';
+import { instantToLocalDate, type LocalDate } from '../domain/time';
+import type { AppContext } from './context';
+
+export type PlanSaveResult =
+  { ok: true; id: string } | { ok: false; errors: (PlanError | 'patient_not_found')[] };
+
+/** Nuovo percorso con righe e, per la modalità a rate, le scadenze (RF-PIA-01, RF-PIA-07). */
+export function createPlan(ctx: AppContext, patientId: string, input: PlanInput): PlanSaveResult {
+  if (!getPatient(ctx.db, patientId)) return { ok: false, errors: ['patient_not_found'] };
+  const errors = validatePlan(input);
+  if (errors.length) return { ok: false, errors };
+  const id = ctx.newId();
+  const now = ctx.now().toISOString();
+  ctx.db.transaction((tx) => {
+    insertPlan(tx, {
+      id,
+      patientId,
+      title: input.title.trim(),
+      startOn: input.startOn,
+      weeklyFrequency: input.weeklyFrequency,
+      paymentMode: input.paymentMode,
+      installmentCount: input.paymentMode === 'installments' ? input.installments!.length : null,
+      notes: input.notes?.trim() || null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    insertPlanLines(
+      tx,
+      input.lines.map((l, position) => ({
+        id: ctx.newId(),
+        planId: id,
+        treatmentTypeId: l.treatmentTypeId,
+        sessionsCount: l.sessionsCount,
+        agreedPriceCents: l.agreedPriceCents,
+        durationMin: l.durationMin,
+        position,
+        createdAt: now,
+        updatedAt: now,
+      })),
+    );
+    if (input.paymentMode === 'installments')
+      insertInstallments(
+        tx,
+        input.installments!.map((i, k) => ({
+          id: ctx.newId(),
+          planId: id,
+          number: k + 1,
+          dueOn: i.dueOn,
+          amountCents: i.amountCents,
+          createdAt: now,
+          updatedAt: now,
+        })),
+      );
+    updatePatientRow(tx, patientId, { lastUsedAt: now });
+  });
+  return { ok: true, id };
+}
+
+/**
+ * Riconciliazione dei pagamenti del percorso (docs/04 §5.4): le voci con residuo, in ordine di
+ * data, vengono coperte dai pagamenti del percorso in ordine di incasso; si applica solo la
+ * differenza rispetto alle ripartizioni salvate. Per i percorsi "a seduta" non fa nulla, salvo
+ * anticipi occasionali registrati sul percorso (RF-PIA-06 CA2).
+ */
+export function reconcilePlan(ctx: AppContext, planId: string): void {
+  const payments = planPayments(ctx.db, planId);
+  const current = planPaymentAllocations(ctx.db, planId);
+  if (payments.length === 0 && current.length === 0) return;
+  const items = planItems(ctx.db, planId);
+  const others = coveredByOthers(
+    ctx.db,
+    planId,
+    items.map((i) => i.itemId),
+  );
+  const desired = planCoverage(
+    items.map((i) => ({
+      id: i.itemId,
+      startAt: i.startAt,
+      dueCents: i.dueCents,
+      coveredByOthersCents: others.get(i.itemId) ?? 0,
+    })),
+    payments.map((p) => ({
+      id: p.id,
+      paidOn: p.paidOn,
+      amountCents: p.amountCents,
+      createdAt: p.createdAt,
+    })),
+  );
+  const diff = diffAllocations(current, desired);
+  const now = ctx.now().toISOString();
+  const byKey = new Map(current.map((c) => [`${c.paymentId}|${c.itemId}`, c.id]));
+  for (const r of diff.remove) deleteAllocationPair(ctx.db, r.paymentId, r.itemId);
+  for (const u of diff.update)
+    setAllocationAmount(ctx.db, byKey.get(`${u.paymentId}|${u.itemId}`)!, u.amountCents, now);
+  insertAllocations(
+    ctx.db,
+    diff.create.map((c) => ({
+      id: ctx.newId(),
+      paymentId: c.paymentId,
+      appointmentItemId: c.itemId,
+      amountCents: c.amountCents,
+      createdAt: now,
+      updatedAt: now,
+    })),
+  );
+}
+
+export interface GenerationPreviewItem extends GeneratedSession {
+  treatmentName: string;
+  sessionsCount: number;
+  /** Altri appuntamenti nello stesso orario: solo informativo, le sovrapposizioni sono ammesse. */
+  overlapping: number;
+}
+
+/** Anteprima della generazione (RF-PIA-02 CA3/CA4): tutte le sedute o le prossime `limit`. */
+export function previewGeneration(
+  ctx: AppContext,
+  planId: string,
+  options: { fromOn: LocalDate; slots: WeeklySlot[]; limit?: number },
+): GenerationPreviewItem[] {
+  const lines = planLines(ctx.db, planId);
+  const used: Record<string, number> = {};
+  for (const i of planItems(ctx.db, planId)) used[i.lineId] = (used[i.lineId] ?? 0) + 1;
+  const sessions = generatePlanSessions({
+    lines,
+    alreadyUsed: used,
+    fromOn: options.fromOn,
+    slots: options.slots,
+    ...(options.limit ? { limit: options.limit } : {}),
+  });
+  if (sessions.length === 0) return [];
+  const existing = listAppointmentsBetween(ctx.db, sessions[0]!.startAt, sessions.at(-1)!.endAt);
+  const byLine = new Map(lines.map((l) => [l.id, l]));
+  return sessions.map((s) => ({
+    ...s,
+    treatmentName: byLine.get(s.lineId)!.treatmentName,
+    sessionsCount: byLine.get(s.lineId)!.sessionsCount,
+    overlapping: existing.filter((a) => a.startAt < s.endAt && a.endAt > s.startAt).length,
+  }));
+}
+
+/**
+ * Crea in calendario le sedute scelte nell'anteprima, in un'unica transazione (RF-PIA-02 CA6):
+ * una prestazione per appuntamento, prezzo concordato della riga. Salva lo schema settimanale
+ * per "Genera le successive" e riconcilia i pagamenti del percorso.
+ */
+export function generateAppointments(
+  ctx: AppContext,
+  planId: string,
+  sessions: readonly Pick<
+    GeneratedSession,
+    'startAt' | 'endAt' | 'lineId' | 'treatmentTypeId' | 'dueCents'
+  >[],
+  slots: WeeklySlot[],
+): { ok: true; created: number } | { ok: false; reason: 'not_found' | 'not_active' } {
+  const plan = getPlan(ctx.db, planId);
+  if (!plan) return { ok: false, reason: 'not_found' };
+  if (plan.status !== 'active') return { ok: false, reason: 'not_active' };
+  const now = ctx.now().toISOString();
+  ctx.db.transaction((tx) => {
+    const c = { ...ctx, db: tx as unknown as AppContext['db'] };
+    for (const s of sessions) {
+      const appointmentId = ctx.newId();
+      insertAppointment(tx, {
+        id: appointmentId,
+        patientId: plan.patientId,
+        startAt: s.startAt,
+        endAt: s.endAt,
+        source: 'plan',
+        createdAt: now,
+        updatedAt: now,
+      });
+      insertAppointmentItems(tx, [
+        {
+          id: ctx.newId(),
+          appointmentId,
+          treatmentTypeId: s.treatmentTypeId,
+          planLineId: s.lineId,
+          dueCents: s.dueCents,
+          position: 0,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ]);
+    }
+    updatePlanRow(tx, planId, { scheduleRule: JSON.stringify(slots), updatedAt: now });
+    reconcilePlan(c, planId);
+  });
+  return { ok: true, created: sessions.length };
+}
+
+export interface PlanDetail {
+  plan: PlanRow;
+  lines: PlanLineView[];
+  progress: PlanProgress;
+  totalCents: number;
+  /** Pagato sulle sedute del percorso (a seduta) o sul percorso (anticipato e rate). */
+  paidCents: number;
+  /** Pagamenti del percorso non ancora usati da sedute (RF-PAG-05 CA1). */
+  availableCents: number;
+  installments: InstallmentStatus[];
+  installmentsOpen: { overdue: number; future: number };
+  nextInstallment: InstallmentStatus | null;
+  payments: ReturnType<typeof planPayments>;
+  savedSlots: WeeklySlot[];
+}
+
+export function planDetail(ctx: AppContext, planId: string): PlanDetail | undefined {
+  const plan = getPlan(ctx.db, planId);
+  if (!plan) return undefined;
+  const lines = planLines(ctx.db, planId);
+  const items = planItems(ctx.db, planId);
+  const payments = planPayments(ctx.db, planId);
+  const allocations = planPaymentAllocations(ctx.db, planId);
+  const totalCents = planTotal(lines);
+  const paidOnPlan = sum(payments.map((p) => p.amountCents));
+  // A seduta: conta quanto è stato ripartito sulle sue voci da qualsiasi pagamento.
+  const coveredByAll =
+    plan.paymentMode === 'per_session'
+      ? sum([
+          ...coveredByOthers(
+            ctx.db,
+            planId,
+            items.map((i) => i.itemId),
+          ).values(),
+        ]) + paidOnPlan
+      : paidOnPlan;
+  const today = instantToLocalDate(ctx.now());
+  const installments = installmentStatuses(
+    planInstallments(ctx.db, planId).map((i) => ({
+      number: i.number,
+      dueOn: i.dueOn,
+      amountCents: i.amountCents,
+    })),
+    paidOnPlan,
+    today,
+  );
+  let savedSlots: WeeklySlot[] = [];
+  try {
+    savedSlots = plan.scheduleRule ? (JSON.parse(plan.scheduleRule) as WeeklySlot[]) : [];
+  } catch {
+    savedSlots = [];
+  }
+  return {
+    plan,
+    lines,
+    progress: planProgress(lines, items),
+    totalCents,
+    paidCents: coveredByAll,
+    availableCents: availableOnPlan(
+      payments.map((p) => ({
+        id: p.id,
+        paidOn: p.paidOn,
+        amountCents: p.amountCents,
+        createdAt: p.createdAt,
+      })),
+      allocations,
+    ),
+    installments,
+    installmentsOpen: installmentBalance(installments),
+    nextInstallment: nextInstallmentToPay(installments),
+    payments,
+    savedSlots,
+  };
+}
+
+export function patientPlans(ctx: AppContext, patientId: string): PlanDetail[] {
+  return listPatientPlans(ctx.db, patientId)
+    .map((p) => planDetail(ctx, p.id))
+    .filter((d): d is PlanDetail => !!d);
+}
+
+export type PlanPaymentResult =
+  | { ok: true; id: string }
+  | { ok: false; errors: ('amount_invalid' | 'date_invalid' | 'not_found')[] };
+
+/**
+ * Anticipo o rata registrati sul percorso (RF-PAG-05, RF-PIA-07 CA3): solo l'annotazione di un
+ * incasso già ricevuto. Copre le sedute del percorso in ordine di data.
+ */
+export function recordPlanPayment(
+  ctx: AppContext,
+  planId: string,
+  input: { amountCents: number; paidOn: LocalDate; method?: PaymentMethod; notes?: string | null },
+): PlanPaymentResult {
+  const plan = getPlan(ctx.db, planId);
+  if (!plan) return { ok: false, errors: ['not_found'] };
+  const errors: ('amount_invalid' | 'date_invalid')[] = [];
+  if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) errors.push('amount_invalid');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.paidOn)) errors.push('date_invalid');
+  if (errors.length) return { ok: false, errors };
+  const id = ctx.newId();
+  const now = ctx.now().toISOString();
+  ctx.db.transaction((tx) => {
+    const c = { ...ctx, db: tx as unknown as AppContext['db'] };
+    insertPayment(tx, {
+      id,
+      patientId: plan.patientId,
+      planId,
+      amountCents: input.amountCents,
+      paidOn: input.paidOn,
+      method: input.method ?? lastPaymentMethod(tx) ?? 'cash',
+      notes: input.notes?.trim() || null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    reconcilePlan(c, planId);
+  });
+  return { ok: true, id };
+}
+
+export function deletePlanPayment(ctx: AppContext, paymentId: string): boolean {
+  const row = getPayment(ctx.db, paymentId);
+  if (!row?.planId) return false;
+  const planId = row.planId;
+  ctx.db.transaction((tx) => {
+    const c = { ...ctx, db: tx as unknown as AppContext['db'] };
+    deletePaymentRow(tx, paymentId);
+    reconcilePlan(c, planId);
+  });
+  return true;
+}
+
+export interface ItemPlanInfo {
+  planId: string;
+  title: string;
+  number: number;
+  of: number;
+  mode: PlanRow['paymentMode'];
+}
+
+/** "Seduta 4 di 10" e modalità di pagamento per le voci di un appuntamento (RF-PIA-04 CA1). */
+export function itemsPlanInfo(
+  ctx: AppContext,
+  items: readonly { id: string; planLineId: string | null }[],
+): Map<string, ItemPlanInfo> {
+  const out = new Map<string, ItemPlanInfo>();
+  const byPlan = new Map<string, { id: string; planLineId: string }[]>();
+  for (const item of items) {
+    if (!item.planLineId) continue;
+    const planId = planIdOfLine(ctx.db, item.planLineId);
+    if (!planId) continue;
+    byPlan.set(planId, [
+      ...(byPlan.get(planId) ?? []),
+      { id: item.id, planLineId: item.planLineId },
+    ]);
+  }
+  for (const [planId, own] of byPlan) {
+    const plan = getPlan(ctx.db, planId)!;
+    const lines = planLines(ctx.db, planId);
+    const numbers = sessionNumbers(planItems(ctx.db, planId));
+    for (const item of own)
+      out.set(item.id, {
+        planId,
+        title: plan.title,
+        number: numbers.get(item.id) ?? 0,
+        of: lines.find((l) => l.id === item.planLineId)?.sessionsCount ?? 0,
+        mode: plan.paymentMode,
+      });
+  }
+  return out;
+}

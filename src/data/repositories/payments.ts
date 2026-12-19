@@ -16,6 +16,14 @@ export type PaymentRow = typeof payment.$inferSelect;
 export type NewPaymentRow = typeof payment.$inferInsert;
 export type NewAllocationRow = typeof paymentAllocation.$inferInsert;
 
+/**
+ * Voci che si pagano seduta per seduta: senza percorso, o di un percorso "a seduta". Quelle dei
+ * percorsi anticipati o a rate sono coperte dai pagamenti del percorso (RF-PIA-06 CA1).
+ */
+function payableBySession() {
+  return sql`(${appointmentItem.planLineId} is null or exists (select 1 from plan_line pl join treatment_plan tp on tp.id = pl.plan_id where pl.id = ${appointmentItem.planLineId} and tp.payment_mode = 'per_session'))`;
+}
+
 /** Voce di seduta con dovuto e quanto già ripartito (escluso, se indicato, un pagamento). */
 export interface ItemBalanceRow {
   itemId: string;
@@ -37,6 +45,7 @@ function itemBalances(
   db: DbOrTx,
   where: ReturnType<typeof eq>,
   excludePaymentId?: string,
+  payableOnly = true,
 ): ItemBalanceRow[] {
   return (
     db
@@ -53,7 +62,7 @@ function itemBalances(
       .innerJoin(appointment, eq(appointment.id, appointmentItem.appointmentId))
       .innerJoin(treatmentType, eq(treatmentType.id, appointmentItem.treatmentTypeId))
       // Le voci di un percorso anticipato o a rate saranno coperte dai pagamenti del percorso (M5).
-      .where(and(where, isNull(appointmentItem.planLineId)))
+      .where(payableOnly ? and(where, payableBySession()) : where)
       .orderBy(asc(appointment.startAt), asc(appointmentItem.position))
       .all()
       .map((r) => ({ ...r, allocatedCents: Number(r.allocatedCents) }))
@@ -68,8 +77,16 @@ export function patientItemBalances(
   return itemBalances(db, eq(appointment.patientId, patientId), excludePaymentId);
 }
 
-export function appointmentItemBalances(db: DbOrTx, appointmentId: string): ItemBalanceRow[] {
-  return itemBalances(db, eq(appointment.id, appointmentId));
+/**
+ * Voci di un appuntamento. Con `payableOnly` (default) solo quelle che si pagano seduta per seduta,
+ * per "Segna pagato" e "Usa credito"; senza, tutte, per mostrare il residuo.
+ */
+export function appointmentItemBalances(
+  db: DbOrTx,
+  appointmentId: string,
+  payableOnly = true,
+): ItemBalanceRow[] {
+  return itemBalances(db, eq(appointment.id, appointmentId), undefined, payableOnly);
 }
 
 export function getPayment(db: DbOrTx, id: string): PaymentRow | undefined {
@@ -218,7 +235,7 @@ export function openBalanceByPatient(db: DbOrTx): Map<string, number> {
     })
     .from(appointmentItem)
     .innerJoin(appointment, eq(appointment.id, appointmentItem.appointmentId))
-    .where(isNull(appointmentItem.planLineId))
+    .where(payableBySession())
     .groupBy(appointment.patientId)
     .all();
   return new Map(
@@ -239,7 +256,7 @@ export function toCollectBetween(db: DbOrTx, fromIso: string, toIso: string): nu
     .innerJoin(appointment, eq(appointment.id, appointmentItem.appointmentId))
     .where(
       and(
-        isNull(appointmentItem.planLineId),
+        payableBySession(),
         gte(appointment.startAt, fromIso),
         sql`${appointment.startAt} < ${toIso}`,
       ),
@@ -305,7 +322,7 @@ export function openSessionRows(db: DbOrTx, fromIso?: string, toIso?: string) {
     .innerJoin(treatmentType, eq(treatmentType.id, appointmentItem.treatmentTypeId))
     .where(
       and(
-        isNull(appointmentItem.planLineId),
+        payableBySession(),
         sql`${residualSql} > 0`,
         fromIso ? gte(appointment.startAt, fromIso) : undefined,
         toIso ? sql`${appointment.startAt} < ${toIso}` : undefined,
@@ -314,4 +331,15 @@ export function openSessionRows(db: DbOrTx, fromIso?: string, toIso?: string) {
     .orderBy(asc(appointment.startAt), asc(appointmentItem.position))
     .all()
     .map((r) => ({ ...r, residualCents: Number(r.residualCents) }));
+}
+
+export function deleteAllocationPair(db: DbOrTx, paymentId: string, itemId: string): void {
+  db.delete(paymentAllocation)
+    .where(
+      and(
+        eq(paymentAllocation.paymentId, paymentId),
+        eq(paymentAllocation.appointmentItemId, itemId),
+      ),
+    )
+    .run();
 }

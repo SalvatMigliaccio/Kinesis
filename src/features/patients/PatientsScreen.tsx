@@ -40,6 +40,7 @@ import { colors, font, fontFamily, MIN_TOUCH, radius, spacing } from '../../ui/t
 import { useDbQuery } from '../shared/useDbQuery';
 import { AppointmentList } from '../calendar/AppointmentList';
 import { PatientAccount } from '../payments/PatientAccount';
+import { PlansTab } from '../plans/PlansTab';
 import { useLayout } from '../shared/useLayout';
 import { usePersonTerm } from '../shared/usePersonTerm';
 import { PatientForm } from './PatientForm';
@@ -243,6 +244,8 @@ function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () =
             )}
           </Card>
         </>
+      ) : tab === 'plans' ? (
+        <PlansTab patientId={patient.id} />
       ) : (
         <Card>
           <Body muted>{it.patients.tabComing[tab]}</Body>
