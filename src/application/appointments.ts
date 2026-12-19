@@ -28,13 +28,46 @@ import {
   deleteAllocationsOfItems,
   setAllocationAmount,
 } from '../data/repositories/payments';
-import { planIdsOfItems } from '../data/repositories/plans';
+import {
+  insertPlanChange,
+  planIdsOfItems,
+  planLineOwner,
+  planLines,
+  updatePlanLineRow,
+  usedByLine,
+} from '../data/repositories/plans';
 import type { AppContext } from './context';
 import { reconcilePlan } from './plans';
 
-/** Riconcilia i percorsi toccati da una modifica (ordine di copertura, voci eliminate). */
+/**
+ * Dopo una modifica ai percorsi toccati: se una riga ha più sedute associate del previsto la si
+ * aumenta (la seduta "conta" sempre, RF-PIA-04 CA3 e RF-PIA-05 CA1, registrando la modifica), poi
+ * si riconciliano i pagamenti del percorso (ordine di copertura, voci eliminate).
+ */
 function reconcilePlans(ctx: AppContext, planIds: readonly string[]): void {
-  for (const planId of new Set(planIds)) reconcilePlan(ctx, planId);
+  const now = ctx.now().toISOString();
+  for (const planId of new Set(planIds)) {
+    const lines = planLines(ctx.db, planId);
+    const used = usedByLine(
+      ctx.db,
+      lines.map((l) => l.id),
+    );
+    for (const line of lines) {
+      const n = used.get(line.id) ?? 0;
+      if (n <= line.sessionsCount) continue;
+      updatePlanLineRow(ctx.db, line.id, { sessionsCount: n, updatedAt: now });
+      insertPlanChange(ctx.db, {
+        id: ctx.newId(),
+        planId,
+        planLineId: line.id,
+        field: 'sessions_count',
+        oldValue: String(line.sessionsCount),
+        newValue: String(n),
+        changedAt: now,
+      });
+    }
+    reconcilePlan(ctx, planId);
+  }
 }
 
 export type AppointmentSaveResult =
@@ -47,6 +80,7 @@ function writeItems(ctx: AppContext, appointmentId: string, input: AppointmentIn
       id: ctx.newId(),
       appointmentId,
       treatmentTypeId: item.treatmentTypeId,
+      planLineId: item.planLineId ?? null,
       dueCents: item.dueCents,
       position,
       createdAt: now,
@@ -58,6 +92,22 @@ function writeItems(ctx: AppContext, appointmentId: string, input: AppointmentIn
 function check(ctx: AppContext, input: AppointmentInput): AppointmentError[] {
   const errors = validateAppointment(input);
   if (input.patientId && !getPatient(ctx.db, input.patientId)) errors.push('patient_required');
+  // Una riga di percorso vale solo per un percorso in corso dello stesso paziente, per la stessa
+  // prestazione, e una sola volta per seduta.
+  const lines = input.items.map((i) => i.planLineId).filter((l): l is string => !!l);
+  const badLine =
+    new Set(lines).size !== lines.length ||
+    input.items.some((i) => {
+      if (!i.planLineId) return false;
+      const owner = planLineOwner(ctx.db, i.planLineId);
+      return (
+        !owner ||
+        owner.patientId !== input.patientId ||
+        owner.status !== 'active' ||
+        owner.treatmentTypeId !== i.treatmentTypeId
+      );
+    });
+  if (badLine) errors.push('plan_line_invalid');
   return errors;
 }
 
@@ -81,6 +131,7 @@ export function createAppointment(ctx: AppContext, input: AppointmentInput): App
     });
     writeItems(c, id, input, now);
     updatePatientRow(tx, input.patientId, { lastUsedAt: now });
+    reconcilePlans(c, planIdsOfItems(tx, id));
   });
   return { ok: true, id };
 }
@@ -145,6 +196,7 @@ function keepItemsAndPayments(
     const [kept] = unused.splice(i, 1);
     updateAppointmentItemRow(ctx.db, kept!.id, {
       dueCents: item.dueCents,
+      planLineId: item.planLineId ?? null,
       position,
       updatedAt: now,
     });
@@ -163,6 +215,7 @@ function keepItemsAndPayments(
       id: ctx.newId(),
       appointmentId,
       treatmentTypeId: item.treatmentTypeId,
+      planLineId: item.planLineId ?? null,
       dueCents: item.dueCents,
       position: input.items.indexOf(item) >= 0 ? input.items.indexOf(item) : base + k,
       createdAt: now,

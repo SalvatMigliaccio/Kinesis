@@ -11,6 +11,7 @@ import {
   type AppointmentSaveResult,
 } from '../../application/appointments';
 import { closureOn } from '../../application/closures';
+import { activeLinesForPatient, type ActivePlanLine } from '../../application/plans';
 import { appContext, runCommand } from '../../application/runtime';
 import {
   lastTreatmentForPatient,
@@ -54,6 +55,10 @@ import { PatientPicker } from './PatientPicker';
 interface ItemState {
   treatmentTypeId: string;
   price: string;
+  /** Riga del percorso a cui conta la seduta (RF-PIA-03). */
+  planLineId?: string | null;
+  /** Durata proposta dalla riga del percorso. */
+  durationMin?: number;
 }
 
 const centsToInput = (c: number) => (c / 100).toFixed(2).replace('.', ',');
@@ -85,6 +90,7 @@ export function AppointmentEditor({
       appointment?.items.map((i) => ({
         treatmentTypeId: i.treatmentTypeId,
         price: centsToInput(i.dueCents),
+        planLineId: i.planLineId,
       })) ?? [],
   );
   const [duration, setDuration] = useState(
@@ -104,18 +110,53 @@ export function AppointmentEditor({
     [patientId],
   );
   const byId = new Map(treatments.map((t) => [t.id, t]));
+  // Prestazioni dei percorsi in corso del paziente (RF-PIA-03): si propongono per prime.
+  const planLines = useDbQuery(
+    ['treatment_plan', 'appointment'],
+    () => (patientId ? activeLinesForPatient(appContext(), patientId) : []),
+    [patientId],
+  );
+  const ownLines = new Set(appointment?.items.map((i) => i.planLineId).filter(Boolean));
 
   function proposeDuration(next: ItemState[]) {
-    const first = next[0] && byId.get(next[0].treatmentTypeId);
-    if (!first) return;
-    if (!durationTouched) setDuration(String(first.usualDurationMin));
+    const head = next[0];
+    const usual = head?.durationMin ?? (head && byId.get(head.treatmentTypeId)?.usualDurationMin);
+    if (!usual) return;
+    if (!durationTouched) setDuration(String(usual));
     // In modifica non si cambia in silenzio: si chiede (RF-CAL-08 CA2).
-    else if (appointment && String(first.usualDurationMin) !== duration)
-      setDurationSuggestion(first.usualDurationMin);
+    else if (appointment && String(usual) !== duration) setDurationSuggestion(usual);
+  }
+
+  function itemForLine(line: ActivePlanLine): ItemState {
+    return {
+      treatmentTypeId: line.treatmentTypeId,
+      price: centsToInput(line.agreedPriceCents),
+      planLineId: line.lineId,
+      durationMin: line.durationMin,
+    };
+  }
+
+  /** Aggiunge o toglie una prestazione del percorso (una o più nella stessa seduta). */
+  function toggleLine(line: ActivePlanLine) {
+    const present = items.some((i) => i.planLineId === line.lineId);
+    const next = present
+      ? items.filter((i) => i.planLineId !== line.lineId)
+      : [...items.filter((i) => i.treatmentTypeId !== line.treatmentTypeId), itemForLine(line)];
+    setItems(next);
+    proposeDuration(next);
   }
 
   function pickPatient(id: string) {
     setPatientId(id);
+    const lines = activeLinesForPatient(appContext(), id);
+    if (items.length === 0 && lines.length) {
+      // Proposta: la prima prestazione del percorso che ha ancora sedute da prenotare, in ordine.
+      const next = lines.find((l) => l.used < l.sessionsCount) ?? lines[0]!;
+      const proposal = [itemForLine(next)];
+      setItems(proposal);
+      proposeDuration(proposal);
+      return;
+    }
     if (items.length === 0) {
       // Proposta: l'ultima prestazione del paziente, altrimenti la prima del listino.
       const lastId = lastTreatmentForPatient(appContext().db, id);
@@ -129,8 +170,10 @@ export function AppointmentEditor({
   }
 
   function toggleTreatment(t: TreatmentRow) {
-    const present = items.some((i) => i.treatmentTypeId === t.id);
-    const next = present ? items.filter((i) => i.treatmentTypeId !== t.id) : [...items, itemFor(t)];
+    const present = items.some((i) => i.treatmentTypeId === t.id && !i.planLineId);
+    const next = present
+      ? items.filter((i) => i.treatmentTypeId !== t.id)
+      : [...items.filter((i) => i.treatmentTypeId !== t.id), itemFor(t)];
     setItems(next);
     proposeDuration(next);
   }
@@ -138,6 +181,7 @@ export function AppointmentEditor({
   const parsedItems = items.map((i) => ({
     treatmentTypeId: i.treatmentTypeId,
     dueCents: parseEuro(i.price),
+    planLineId: i.planLineId ?? null,
   }));
   const total = appointmentTotal(parsedItems.map((i) => ({ dueCents: i.dueCents ?? 0 })));
 
@@ -152,8 +196,10 @@ export function AppointmentEditor({
       items: parsedItems.map((i) => ({ ...i, dueCents: i.dueCents ?? -1 })),
       notes,
     };
-    const r: AppointmentSaveResult = runCommand(['appointment', 'patient'], (ctx) =>
-      appointment ? updateAppointment(ctx, appointment.id, input) : createAppointment(ctx, input),
+    const r: AppointmentSaveResult = runCommand(
+      ['appointment', 'patient', 'treatment_plan', 'payment'],
+      (ctx) =>
+        appointment ? updateAppointment(ctx, appointment.id, input) : createAppointment(ctx, input),
     );
     if (r.ok) onSaved(r.id);
     else setErrors(r.errors);
@@ -180,7 +226,46 @@ export function AppointmentEditor({
       )}
       {has('patient_required') ? <ErrorText>{a.errors.patient_required}</ErrorText> : null}
 
-      <Heading>{a.treatments}</Heading>
+      {planLines.length ? (
+        <>
+          <Heading>{it.plans.inProgress}</Heading>
+          <Body small muted>
+            {it.plans.inProgressHint}
+          </Body>
+          <Row wrap>
+            {planLines.map((line) => {
+              const selected = items.some((i) => i.planLineId === line.lineId);
+              // Sedute già contate, esclusa quella che si sta modificando.
+              const usedOthers = line.used - (ownLines.has(line.lineId) ? 1 : 0);
+              return (
+                <Chip
+                  key={line.lineId}
+                  label={it.plans.lineChip(
+                    line.treatmentName,
+                    line.planTitle,
+                    usedOthers + 1,
+                    Math.max(line.sessionsCount, usedOthers + 1),
+                  )}
+                  selected={selected}
+                  onPress={() => toggleLine(line)}
+                />
+              );
+            })}
+          </Row>
+          {planLines
+            .filter(
+              (l) =>
+                items.some((i) => i.planLineId === l.lineId) &&
+                l.used - (ownLines.has(l.lineId) ? 1 : 0) >= l.sessionsCount,
+            )
+            .map((l) => (
+              <Body key={l.lineId} small>
+                {it.plans.willGrow(l.treatmentName, l.sessionsCount + 1)}
+              </Body>
+            ))}
+        </>
+      ) : null}
+      <Heading>{planLines.length ? it.plans.otherTreatments : a.treatments}</Heading>
       <Body small muted>
         {a.treatmentsHint}
       </Body>
@@ -189,7 +274,7 @@ export function AppointmentEditor({
           <Chip
             key={t.id}
             label={t.name}
-            selected={items.some((i) => i.treatmentTypeId === t.id)}
+            selected={items.some((i) => i.treatmentTypeId === t.id && !i.planLineId)}
             onPress={() => toggleTreatment(t)}
           />
         ))}
@@ -294,6 +379,7 @@ export function AppointmentEditor({
         error={has('notes_too_long') ? a.errors.notes_too_long : undefined}
       />
       {has('not_found') ? <ErrorText>{a.errors.not_found}</ErrorText> : null}
+      {has('plan_line_invalid') ? <ErrorText>{a.errors.plan_line_invalid}</ErrorText> : null}
 
       <Row>
         <Button label={a.save} onPress={save} />

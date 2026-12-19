@@ -19,19 +19,24 @@ import {
   setAllocationAmount,
 } from '../data/repositories/payments';
 import {
+  activePlanLinesOfPatient,
   coveredByOthers,
   getPlan,
   insertInstallments,
+  insertPlanChange,
   insertPlan,
   insertPlanLines,
   listPatientPlans,
   planInstallments,
   planIdOfLine,
   planItems,
+  planLineOwner,
   planLines,
   planPaymentAllocations,
   planPayments,
+  updatePlanLineRow,
   updatePlanRow,
+  usedByLine,
   type PlanLineView,
   type PlanRow,
 } from '../data/repositories/plans';
@@ -40,6 +45,8 @@ import {
   installmentBalance,
   installmentStatuses,
   nextInstallmentToPay,
+  parseCadence,
+  proposeInstallments,
   type InstallmentStatus,
 } from '../domain/installments';
 import { sum } from '../domain/money';
@@ -417,4 +424,95 @@ export function itemsPlanInfo(
       });
   }
   return out;
+}
+
+export interface ActivePlanLine {
+  lineId: string;
+  planId: string;
+  planTitle: string;
+  paymentMode: PlanRow['paymentMode'];
+  treatmentTypeId: string;
+  treatmentName: string;
+  color: string;
+  sessionsCount: number;
+  agreedPriceCents: number;
+  durationMin: number;
+  /** Sedute già associate (svolte + prenotate). */
+  used: number;
+}
+
+/**
+ * Prestazioni dei percorsi in corso del paziente, da proporre nel nuovo appuntamento
+ * (RF-PIA-03 CA1), con quante sedute sono già associate.
+ */
+export function activeLinesForPatient(ctx: AppContext, patientId: string): ActivePlanLine[] {
+  const lines = activePlanLinesOfPatient(ctx.db, patientId);
+  const used = usedByLine(
+    ctx.db,
+    lines.map((l) => l.lineId),
+  );
+  return lines.map((l) => ({ ...l, used: used.get(l.lineId) ?? 0 }));
+}
+
+/**
+ * Aggiunge sedute a una riga (RF-PIA-05 CA1): il numero si può sempre aumentare, anche a ciclo
+ * finito; un percorso concluso torna in corso. La modifica viene registrata.
+ */
+export function addSessionsToLine(ctx: AppContext, lineId: string, count: number): boolean {
+  const owner = planLineOwner(ctx.db, lineId);
+  if (!owner || !Number.isInteger(count) || count < 1 || count > 200) return false;
+  const now = ctx.now().toISOString();
+  ctx.db.transaction((tx) => {
+    const c = { ...ctx, db: tx as unknown as AppContext['db'] };
+    updatePlanLineRow(tx, lineId, { sessionsCount: owner.sessionsCount + count, updatedAt: now });
+    insertPlanChange(tx, {
+      id: ctx.newId(),
+      planId: owner.planId,
+      planLineId: lineId,
+      field: 'sessions_count',
+      oldValue: String(owner.sessionsCount),
+      newValue: String(owner.sessionsCount + count),
+      changedAt: now,
+    });
+    if (owner.status === 'completed')
+      updatePlanRow(tx, owner.planId, { status: 'active', closedAt: null, updatedAt: now });
+    reconcilePlan(c, owner.planId);
+  });
+  return true;
+}
+
+/**
+ * "Nuovo ciclo": un nuovo percorso con le stesse prestazioni, sedute, prezzi concordati e
+ * modalità di pagamento, dalla data indicata. Per le rate si propongono lo stesso numero di rate,
+ * mensili dalla data di inizio. Il percorso precedente resta com'è, con il suo storico.
+ */
+export function renewPlan(ctx: AppContext, planId: string, startOn: LocalDate): PlanSaveResult {
+  const plan = getPlan(ctx.db, planId);
+  if (!plan) return { ok: false, errors: ['patient_not_found'] };
+  const lines = planLines(ctx.db, planId);
+  const input: PlanInput = {
+    title: plan.title,
+    startOn,
+    weeklyFrequency: plan.weeklyFrequency,
+    paymentMode: plan.paymentMode,
+    notes: plan.notes,
+    lines: lines.map((l) => ({
+      treatmentTypeId: l.treatmentTypeId,
+      sessionsCount: l.sessionsCount,
+      agreedPriceCents: l.agreedPriceCents,
+      durationMin: l.durationMin,
+    })),
+  };
+  if (plan.paymentMode === 'installments') {
+    const total = planTotal(lines);
+    input.installments = proposeInstallments(
+      total,
+      Math.max(2, plan.installmentCount ?? 2),
+      parseCadence(plan.installmentCadence),
+      startOn,
+    ).map((i) => ({ dueOn: i.dueOn, amountCents: i.amountCents }));
+  }
+  const r = createPlan(ctx, plan.patientId, input);
+  if (r.ok && plan.scheduleRule) updatePlanRow(ctx.db, r.id, { scheduleRule: plan.scheduleRule });
+  return r;
 }

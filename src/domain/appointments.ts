@@ -15,6 +15,8 @@ export const MAX_DURATION_MIN = 8 * 60;
 export interface AppointmentItemInput {
   treatmentTypeId: string;
   dueCents: Cents;
+  /** Riga del percorso a cui conta la seduta (RF-PIA-03), se c'è. */
+  planLineId?: string | null;
 }
 
 export interface AppointmentInput {
@@ -31,7 +33,8 @@ export type AppointmentError =
   | 'duration_invalid'
   | 'price_invalid'
   | 'start_invalid'
-  | 'notes_too_long';
+  | 'notes_too_long'
+  | 'plan_line_invalid';
 
 export function validateAppointment(input: AppointmentInput): AppointmentError[] {
   const errors: AppointmentError[] = [];

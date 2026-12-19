@@ -6,6 +6,7 @@ import {
   appointmentItem,
   payment,
   paymentAllocation,
+  planChange,
   planInstallment,
   planLine,
   treatmentPlan,
@@ -170,4 +171,64 @@ export function planIdsOfItems(db: DbOrTx, appointmentId: string): string[] {
 export function planIdOfLine(db: DbOrTx, lineId: string): string | undefined {
   return db.select({ planId: planLine.planId }).from(planLine).where(eq(planLine.id, lineId)).get()
     ?.planId;
+}
+
+/** Paziente e stato del percorso a cui appartiene una riga (controllo dell'associazione). */
+export function planLineOwner(db: DbOrTx, lineId: string) {
+  return db
+    .select({
+      planId: treatmentPlan.id,
+      patientId: treatmentPlan.patientId,
+      status: treatmentPlan.status,
+      treatmentTypeId: planLine.treatmentTypeId,
+      sessionsCount: planLine.sessionsCount,
+    })
+    .from(planLine)
+    .innerJoin(treatmentPlan, eq(treatmentPlan.id, planLine.planId))
+    .where(eq(planLine.id, lineId))
+    .get();
+}
+
+export function updatePlanLineRow(db: DbOrTx, id: string, values: Partial<NewPlanLineRow>): void {
+  db.update(planLine).set(values).where(eq(planLine.id, id)).run();
+}
+
+export function insertPlanChange(db: DbOrTx, row: typeof planChange.$inferInsert): void {
+  db.insert(planChange).values(row).run();
+}
+
+/** Voci associate a ogni riga (svolte + prenotate). */
+export function usedByLine(db: DbOrTx, lineIds: string[]): Map<string, number> {
+  if (lineIds.length === 0) return new Map();
+  const rows = db
+    .select({ lineId: appointmentItem.planLineId, n: sql<number>`count(*)` })
+    .from(appointmentItem)
+    .where(inArray(appointmentItem.planLineId, lineIds))
+    .groupBy(appointmentItem.planLineId)
+    .all();
+  return new Map(rows.map((r) => [r.lineId!, Number(r.n)]));
+}
+
+/** Righe dei percorsi in corso del paziente, per proporle nel nuovo appuntamento (RF-PIA-03). */
+export function activePlanLinesOfPatient(db: DbOrTx, patientId: string) {
+  return db
+    .select({
+      lineId: planLine.id,
+      planId: treatmentPlan.id,
+      planTitle: treatmentPlan.title,
+      paymentMode: treatmentPlan.paymentMode,
+      treatmentTypeId: planLine.treatmentTypeId,
+      treatmentName: treatmentType.name,
+      color: treatmentType.color,
+      sessionsCount: planLine.sessionsCount,
+      agreedPriceCents: planLine.agreedPriceCents,
+      durationMin: planLine.durationMin,
+      position: planLine.position,
+    })
+    .from(planLine)
+    .innerJoin(treatmentPlan, eq(treatmentPlan.id, planLine.planId))
+    .innerJoin(treatmentType, eq(treatmentType.id, planLine.treatmentTypeId))
+    .where(and(eq(treatmentPlan.patientId, patientId), eq(treatmentPlan.status, 'active')))
+    .orderBy(asc(treatmentPlan.startOn), asc(planLine.position))
+    .all();
 }

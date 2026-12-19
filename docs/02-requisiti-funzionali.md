@@ -379,7 +379,7 @@ Per ogni piano e per ogni riga l'app mostra:
 | **Da incassare** | Totale del piano − pagato; per la modalità a rate, diviso in **rate scadute** e **rate future** |
 - **CA1** L'avanzamento compare con due barre (sedute e importo) nella scheda paziente, nel dettaglio del piano e nel dettaglio di ogni appuntamento del piano ("Seduta 4 di 10").
 - **CA2** Quando tutte le sedute sono prenotate compare "Piano tutto prenotato"; quando sono tutte svolte, "Piano completato", con la proposta di chiuderlo.
-- **CA3** Se si associa una seduta oltre il numero previsto, l'app propone "Aumentare la riga a N+1 sedute?" (RF-PIA-05).
+- **CA3** Se si associa una seduta oltre il numero previsto, la riga **si allunga da sola** a N+1 sedute (la seduta conta sempre nel percorso); il modulo lo segnala prima del salvataggio e la modifica finisce nello storico del piano (C-15, RF-PIA-05).
 - **CA4** La scheda paziente segnala i piani attivi con sedute **da prenotare** e, per i piani a rate, le **rate scadute**.
 
 ### RF-PIA-05 — Modifica del piano
@@ -389,6 +389,7 @@ Per ogni piano e per ogni riga l'app mostra:
 - **CA3** Cambiare il prezzo concordato di una riga chiede se applicarlo anche alle sedute **future non pagate** già in calendario; le sedute svolte mantengono il prezzo che avevano.
 - **CA4** Cambiare la modalità di pagamento è consentito solo se il piano non ha ancora pagamenti; altrimenti l'app spiega perché non si può. ⚠️ A-37
 - **CA5** *(Should)* Ogni modifica a sedute, prezzi e modalità viene registrata con data, valore precedente e nuovo valore, e lo storico è visibile nel dettaglio del piano.
+- **CA6** **Nuovo ciclo** (C-15): a ciclo finito, o quando serve, "Nuovo ciclo" crea un nuovo percorso per lo stesso paziente con le stesse righe (prestazioni, sedute, prezzi concordati), la stessa modalità di pagamento (per le rate: stesso numero, mensili dalla nuova data di inizio) e lo stesso schema settimanale, pronto per generare le sedute. In alternativa, "Aggiungi sedute" (+1, +5, +10) allunga una riga del percorso esistente.
 
 ### RF-PIA-06 — Modalità di pagamento del piano
 **Priorità:** Must · **Milestone:** M5

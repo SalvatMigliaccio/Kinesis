@@ -6,9 +6,11 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import {
+  addSessionsToLine,
   deletePlanPayment,
   patientPlans,
   recordPlanPayment,
+  renewPlan,
   type PlanDetail,
 } from '../../application/plans';
 import { appContext, runCommand } from '../../application/runtime';
@@ -122,8 +124,15 @@ function PlanPaymentForm({ detail, onDone }: { detail: PlanDetail; onDone: () =>
   );
 }
 
-function PlanCard({ detail }: { detail: PlanDetail }) {
-  const [mode, setMode] = useState<'view' | 'generate' | 'pay'>('view');
+function PlanCard({
+  detail,
+  onRenewed,
+}: {
+  detail: PlanDetail;
+  onRenewed: (planId: string) => void;
+}) {
+  const [mode, setMode] = useState<'view' | 'generate' | 'pay' | 'add' | 'renew'>('view');
+  const [renewFrom, setRenewFrom] = useState(formatItalianDate(instantToLocalDate(new Date())));
   const [message, setMessage] = useState<string | null>(null);
   const { plan, progress, lines } = detail;
   const active = plan.status === 'active';
@@ -203,6 +212,58 @@ function PlanCard({ detail }: { detail: PlanDetail }) {
             onCancel={() => setMode('view')}
           />
         </View>
+      ) : mode === 'add' ? (
+        <View style={styles.inner}>
+          <Heading>{p.addSessions}</Heading>
+          {lines.map((l) => (
+            <View key={l.id} style={styles.payment}>
+              <Body small>
+                {l.treatmentName} · {l.sessionsCount}
+              </Body>
+              <Row>
+                {[1, 5, 10].map((n) => (
+                  <Button
+                    key={n}
+                    label={p.addN(n)}
+                    variant="tonal"
+                    onPress={() => {
+                      runCommand(['treatment_plan', 'payment'], (ctx) =>
+                        addSessionsToLine(ctx, l.id, n),
+                      );
+                      setMessage(p.addedSessions(n, l.treatmentName));
+                    }}
+                  />
+                ))}
+              </Row>
+            </View>
+          ))}
+          <Row>
+            <Button label={it.calendar.close} variant="text" onPress={() => setMode('view')} />
+          </Row>
+        </View>
+      ) : mode === 'renew' ? (
+        <View style={styles.inner}>
+          <Heading>{p.renew}</Heading>
+          <Body small muted>
+            {p.renewHint}
+          </Body>
+          <DateField label={p.renewFrom} value={renewFrom} onChange={setRenewFrom} />
+          <Row>
+            <Button
+              label={p.renewConfirm}
+              onPress={() => {
+                const start = parseItalianDate(renewFrom);
+                if (!start) return;
+                const r = runCommand(['treatment_plan'], (ctx) => renewPlan(ctx, plan.id, start));
+                if (r.ok) {
+                  setMode('view');
+                  onRenewed(r.id);
+                }
+              }}
+            />
+            <Button label={p.cancel} variant="text" onPress={() => setMode('view')} />
+          </Row>
+        </View>
       ) : mode === 'pay' ? (
         <PlanPaymentForm
           detail={detail}
@@ -223,6 +284,15 @@ function PlanCard({ detail }: { detail: PlanDetail }) {
             />
           ) : null}
           <Button label={advanceLabel} variant="secondary" onPress={() => setMode('pay')} />
+          <Button
+            label={p.addSessions}
+            variant="text"
+            onPress={() => {
+              setMessage(null);
+              setMode('add');
+            }}
+          />
+          <Button label={p.renew} variant="text" onPress={() => setMode('renew')} />
         </Row>
       )}
     </Card>
@@ -280,7 +350,7 @@ export function PlansTab({ patientId }: { patientId: string }) {
         </Card>
       ) : null}
       {plans.map((d) => (
-        <PlanCard key={d.plan.id} detail={d} />
+        <PlanCard key={d.plan.id} detail={d} onRenewed={(id) => setGenerateFor(id)} />
       ))}
     </>
   );

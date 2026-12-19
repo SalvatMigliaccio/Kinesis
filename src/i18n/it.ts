@@ -348,6 +348,23 @@ export const it = {
     recordInstallment: 'Registra rata',
     sessionOf: (n: number, of: number, title: string) => `Seduta ${n} di ${of} · ${title}`,
     coveredByPlan: 'Si paga sul percorso',
+    inProgress: 'Percorsi in corso',
+    inProgressHint:
+      'Scegli una o più prestazioni: la seduta conta nel percorso, con il prezzo concordato.',
+    lineChip: (treatment: string, plan: string, n: number, of: number) =>
+      `${treatment} · ${plan} (${n} di ${of})`,
+    willGrow: (treatment: string, n: number) =>
+      `${treatment}: il ciclo è completo, il percorso passa a ${n} sedute.`,
+    otherTreatments: 'Altre prestazioni (fuori dal percorso)',
+    addSessions: 'Aggiungi sedute',
+    addN: (n: number) => `+${n}`,
+    addedSessions: (n: number, treatment: string) => `Aggiunte ${n} sedute di ${treatment}.`,
+    renew: 'Nuovo ciclo',
+    renewHint:
+      'Crea un nuovo percorso con le stesse prestazioni, sedute, prezzi e modalità di pagamento.',
+    renewFrom: 'Inizio del nuovo ciclo',
+    renewConfirm: 'Crea il nuovo ciclo',
+    renewed: 'Nuovo ciclo creato.',
     genTitle: 'Genera appuntamenti',
     genDays: (n: number) =>
       `Scegli ${n} ${n === 1 ? 'giorno' : 'giorni'} della settimana e l’orario`,
@@ -533,6 +550,7 @@ export const it = {
       start_invalid: 'Data o ora non valida.',
       notes_too_long: 'Note troppo lunghe (massimo 500 caratteri).',
       not_found: 'L’appuntamento non esiste più.',
+      plan_line_invalid: 'La prestazione non appartiene a un percorso in corso di questo paziente.',
     },
     status: { scheduled: 'Programmato', done: 'Svolto', toUpdate: 'Da aggiornare' },
     markDone: 'Segna svolto',

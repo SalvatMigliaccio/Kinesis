@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import {
+  createAppointment,
   deleteAppointment,
   moveAppointment,
   setAppointmentStatus,
@@ -14,6 +15,8 @@ import {
   patientAccount,
 } from '../../src/application/payments';
 import {
+  activeLinesForPatient,
+  addSessionsToLine,
   createPlan,
   deletePlanPayment,
   generateAppointments,
@@ -21,6 +24,7 @@ import {
   planDetail,
   previewGeneration,
   recordPlanPayment,
+  renewPlan,
 } from '../../src/application/plans';
 import { createTreatment } from '../../src/application/treatments';
 import { listPatientAppointments } from '../../src/data/repositories/appointments';
@@ -196,5 +200,89 @@ describe('percorsi', () => {
     const appts = listPatientAppointments(ctx.db, patientId);
     setAppointmentStatus(ctx, appts.at(-1)!.id, 'done');
     expect(planDetail(ctx, id)!.progress).toMatchObject({ done: 1, booked: 3, completed: false });
+  });
+
+  it('associazione manuale: la seduta conta nel percorso e la riga piena si allunga', () => {
+    const { ctx, patientId, plan } = setup();
+    const id = plan('per_session');
+    const lines = activeLinesForPatient(ctx, patientId);
+    expect(lines.map((l) => [l.treatmentName, l.used, l.sessionsCount])).toEqual([
+      ['Prima valutazione', 0, 1],
+      ['Tecarterapia', 0, 3],
+    ]);
+    const book = (startAt: string, line: (typeof lines)[number]) =>
+      createAppointment(ctx, {
+        patientId,
+        startAt,
+        durationMin: line.durationMin,
+        items: [
+          {
+            treatmentTypeId: line.treatmentTypeId,
+            dueCents: line.agreedPriceCents,
+            planLineId: line.lineId,
+          },
+        ],
+      });
+    expect(book('2027-01-11T08:00:00Z', lines[0]!).ok).toBe(true);
+    // Una seconda valutazione: la riga (1 seduta) passa a 2.
+    const second = book('2027-01-12T08:00:00Z', lines[0]!);
+    expect(second.ok).toBe(true);
+    const d = planDetail(ctx, id)!;
+    expect(d.lines[0]!.sessionsCount).toBe(2);
+    expect(d.progress.booked).toBe(2);
+    if (second.ok) {
+      const appt = listPatientAppointments(ctx.db, patientId).find((a) => a.id === second.id)!;
+      expect(itemsPlanInfo(ctx, appt.items).get(appt.items[0]!.id)).toMatchObject({
+        number: 2,
+        of: 2,
+      });
+    }
+    // Una riga di un altro paziente o di un'altra prestazione non si può usare.
+    expect(
+      createAppointment(ctx, {
+        patientId,
+        startAt: '2027-01-13T08:00:00Z',
+        durationMin: 30,
+        items: [
+          {
+            treatmentTypeId: lines[1]!.treatmentTypeId,
+            dueCents: 4000,
+            planLineId: lines[0]!.lineId,
+          },
+        ],
+      }),
+    ).toEqual({ ok: false, errors: ['plan_line_invalid'] });
+  });
+
+  it('a ciclo finito: "Aggiungi sedute" e "Nuovo ciclo"', () => {
+    const { ctx, patientId, plan, generate } = setup();
+    const id = plan('installments', {
+      installments: [
+        { dueOn: '2027-01-11', amountCents: 9000 },
+        { dueOn: '2027-02-11', amountCents: 9000 },
+      ],
+    });
+    generate(id);
+    const tecar = planDetail(ctx, id)!.lines[1]!;
+    expect(addSessionsToLine(ctx, tecar.id, 5)).toBe(true);
+    expect(planDetail(ctx, id)!.lines[1]!.sessionsCount).toBe(8);
+    expect(planDetail(ctx, id)!.progress.toBook).toBe(5);
+
+    const renewed = renewPlan(ctx, id, '2027-03-01');
+    expect(renewed.ok).toBe(true);
+    if (!renewed.ok) return;
+    const next = planDetail(ctx, renewed.id)!;
+    expect(next.plan).toMatchObject({
+      title: 'Spalla dx',
+      paymentMode: 'installments',
+      startOn: '2027-03-01',
+    });
+    expect(next.lines.map((l) => [l.treatmentName, l.sessionsCount, l.agreedPriceCents])).toEqual([
+      ['Prima valutazione', 1, 6000],
+      ['Tecarterapia', 8, 4000],
+    ]);
+    expect(next.installments.map((i) => i.dueOn)).toEqual(['2027-03-01', '2027-04-01']);
+    expect(next.savedSlots).toHaveLength(2);
+    expect(activeLinesForPatient(ctx, patientId)).toHaveLength(4);
   });
 });
