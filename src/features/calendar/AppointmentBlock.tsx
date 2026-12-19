@@ -15,6 +15,7 @@ export interface AppointmentEventData {
   textColor: string;
   status: AppointmentStatus;
   late: boolean;
+  toCollect: boolean;
   itemCount: number;
   treatmentLabel: string;
   timeLabel: string;
@@ -37,7 +38,7 @@ export function AppointmentBlock({
       : event.late
         ? `, ${it.appointment.status.toUpdate}`
         : ''
-  }`;
+  }${event.toCollect ? `, ${it.payments.status.unpaid}` : ''}`;
   return (
     <Pressable
       onPress={onPress}
@@ -55,6 +56,7 @@ export function AppointmentBlock({
       <View style={styles.line}>
         {done ? <Text style={[styles.icon, { color: fg }]}>✓</Text> : null}
         {event.late ? <Text style={[styles.icon, { color: fg }]}>!</Text> : null}
+        {event.toCollect ? <Text style={[styles.icon, { color: fg }]}>€</Text> : null}
         <Text style={[styles.title, { color: fg }]} numberOfLines={1}>
           {event.title}
         </Text>

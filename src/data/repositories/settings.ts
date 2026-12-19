@@ -2,6 +2,7 @@
 import { eq } from 'drizzle-orm';
 
 import type { CalendarDisplay } from '../../domain/calendarDisplay';
+import type { ClosureSettings } from '../../domain/closures';
 import type { PracticeType } from '../../domain/treatments';
 import { setting } from '../schema';
 import type { DbOrTx } from '../types';
@@ -22,6 +23,7 @@ export interface SettingValues {
   onboarding_done: boolean;
   calendar_view: 'day' | 'week' | 'month';
   calendar_display: Partial<CalendarDisplay>;
+  closures: Partial<ClosureSettings>;
 }
 
 export type SettingKey = keyof SettingValues;

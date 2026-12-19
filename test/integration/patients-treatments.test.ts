@@ -10,6 +10,14 @@ import {
   updatePatient,
 } from '../../src/application/patients';
 import {
+  addClosurePeriod,
+  closureOn,
+  closuresBetween,
+  getClosureSettings,
+  removeClosurePeriod,
+  saveClosureSettings,
+} from '../../src/application/closures';
+import {
   completeOnboarding,
   getCalendarDisplay,
   saveCalendarDisplay,
@@ -257,5 +265,37 @@ describe('visualizzazione del calendario', () => {
       ok: false,
       errors: ['hours_invalid'],
     });
+  });
+});
+
+describe('chiusure dello studio', () => {
+  it('settimanali, festivi a scelta e periodi', () => {
+    const ctx = context();
+    expect(getClosureSettings(ctx).weeklyClosedDays).toEqual([]);
+    saveClosureSettings(ctx, {
+      weeklyClosedDays: [0],
+      holidays: getClosureSettings(ctx).holidays.filter((h) => h !== 'santo_stefano'),
+    });
+    expect(
+      addClosurePeriod(ctx, { startOn: '2026-08-10', endOn: '2026-08-05', label: 'Ferie' }),
+    ).toEqual({
+      ok: false,
+      errors: ['end_before_start'],
+    });
+    const ferie = addClosurePeriod(ctx, {
+      startOn: '2026-08-10',
+      endOn: '2026-08-21',
+      label: ' Ferie ',
+    });
+    expect(ferie.ok).toBe(true);
+    const dec = closuresBetween(ctx, '2026-12-20', '2026-12-27');
+    expect([...dec.entries()].map(([d, r]) => [d, r.kind])).toEqual([
+      ['2026-12-20', 'weekly'],
+      ['2026-12-25', 'holiday'],
+      ['2026-12-27', 'weekly'],
+    ]);
+    expect(closureOn(ctx, '2026-08-12')).toEqual({ kind: 'period', label: 'Ferie' });
+    if (ferie.ok) removeClosurePeriod(ctx, ferie.id);
+    expect(closureOn(ctx, '2026-08-12')).toBeNull();
   });
 });

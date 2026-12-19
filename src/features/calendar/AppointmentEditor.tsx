@@ -10,6 +10,7 @@ import {
   updateAppointment,
   type AppointmentSaveResult,
 } from '../../application/appointments';
+import { closureOn } from '../../application/closures';
 import { appContext, runCommand } from '../../application/runtime';
 import {
   lastTreatmentForPatient,
@@ -35,7 +36,16 @@ import {
 } from '../../domain/time';
 import { serviceColor } from '../../domain/treatments';
 import { it } from '../../i18n/it';
-import { Body, Button, Chip, ErrorText, Field, Heading, Row } from '../../ui/components';
+import {
+  Body,
+  Button,
+  Chip,
+  ErrorText,
+  Field,
+  Heading,
+  Row,
+  WarningText,
+} from '../../ui/components';
 import { colors, fontFamily, font, radius, spacing } from '../../ui/theme';
 import { DateField } from '../shared/DateField';
 import { useDbQuery } from '../shared/useDbQuery';
@@ -150,6 +160,9 @@ export function AppointmentEditor({
   }
 
   const has = (e: AppointmentError | 'not_found') => errors.includes(e);
+  // Giorno di chiusura: solo un avviso, si può salvare lo stesso (RF-IMP-03, C-14).
+  const pickedDate = parseItalianDate(date);
+  const closure = pickedDate ? closureOn(appContext(), pickedDate) : null;
   const visible = treatments.filter(
     (t) => t.isActive || items.some((i) => i.treatmentTypeId === t.id),
   );
@@ -270,6 +283,7 @@ export function AppointmentEditor({
         </View>
       </Row>
       {has('start_invalid') ? <ErrorText>{a.errors.start_invalid}</ErrorText> : null}
+      {closure ? <WarningText>{it.closures.editorWarning(closure.label)}</WarningText> : null}
 
       <Field
         label={a.notes}

@@ -9,6 +9,8 @@ import { FlatList, Linking, Pressable, ScrollView, StyleSheet, Text, View } from
 import { archivePatient, deletePatient, unarchivePatient } from '../../application/patients';
 import { runCommand } from '../../application/runtime';
 import { listPatientAppointments } from '../../data/repositories/appointments';
+import { openBalanceByPatient } from '../../data/repositories/payments';
+import { formatEuro } from '../../domain/money';
 import {
   countPatients,
   getPatient,
@@ -37,6 +39,7 @@ import {
 import { colors, font, fontFamily, MIN_TOUCH, radius, spacing } from '../../ui/theme';
 import { useDbQuery } from '../shared/useDbQuery';
 import { AppointmentList } from '../calendar/AppointmentList';
+import { PatientAccount } from '../payments/PatientAccount';
 import { useLayout } from '../shared/useLayout';
 import { usePersonTerm } from '../shared/usePersonTerm';
 import { PatientForm } from './PatientForm';
@@ -49,12 +52,15 @@ function openPatient(id: string | null) {
 
 function PatientList({ selectedId }: { selectedId: string | null }) {
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<PatientFilter>('active');
-  const patients = useDbQuery(
+  const [filter, setFilter] = useState<PatientFilter | 'open'>('active');
+  const open = useDbQuery(['payment', 'appointment'], (db) => openBalanceByPatient(db), []);
+  const listed = useDbQuery(
     ['patient'],
-    (db) => listPatients(db, { filter, query, limit: 200 }),
+    (db) => listPatients(db, { filter: filter === 'open' ? 'all' : filter, query, limit: 500 }),
     [filter, query],
   );
+  // "Saldo aperto": da incassare > 0, sedute svolte e prenotate (RF-PAZ-08 CA2, RF-REP-04).
+  const patients = filter === 'open' ? listed.filter((p) => open.has(p.id)) : listed;
   const activeCount = useDbQuery(['patient'], (db) => countPatients(db, 'active'), []);
   const term = usePersonTerm();
 
@@ -77,10 +83,10 @@ function PatientList({ selectedId }: { selectedId: string | null }) {
         autoComplete="off"
       />
       <Row wrap>
-        {(['active', 'archived', 'all'] as const).map((f) => (
+        {(['active', 'open', 'archived', 'all'] as const).map((f) => (
           <Chip
             key={f}
-            label={it.patients.filters[f]}
+            label={f === 'open' ? it.payments.openBalance : it.patients.filters[f]}
             selected={filter === f}
             onPress={() => setFilter(f)}
           />
@@ -113,6 +119,9 @@ function PatientList({ selectedId }: { selectedId: string | null }) {
                   {item.archivedAt ? it.patients.archivedBadge : formatPhone(item.phoneE164) || ' '}
                 </Text>
               </View>
+              {open.get(item.id) ? (
+                <Text style={styles.rowBalance}>{formatEuro(open.get(item.id)!)}</Text>
+              ) : null}
             </Pressable>
           );
         }}
@@ -126,7 +135,7 @@ type Tab = 'appointments' | 'plans' | 'records' | 'details';
 function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () => void }) {
   const [tab, setTab] = useState<Tab>('details');
   const appointments = useDbQuery(
-    ['appointment', 'treatment_type'],
+    ['appointment', 'treatment_type', 'payment'],
     (db) => listPatientAppointments(db, patient.id),
     [patient.id],
   );
@@ -221,16 +230,19 @@ function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () =
           </Row>
         </Card>
       ) : tab === 'appointments' ? (
-        <Card>
-          {appointments.length ? (
-            <AppointmentList appointments={appointments} show="date" />
-          ) : (
-            <Body muted>{it.agenda.patientEmpty}</Body>
-          )}
-          <Body small muted>
-            {it.patients.tabComing.appointments}
-          </Body>
-        </Card>
+        <>
+          <PatientAccount
+            patientId={patient.id}
+            doneVisits={appointments.filter((a) => a.status === 'done').length}
+          />
+          <Card>
+            {appointments.length ? (
+              <AppointmentList appointments={appointments} show="date" />
+            ) : (
+              <Body muted>{it.agenda.patientEmpty}</Body>
+            )}
+          </Card>
+        </>
       ) : (
         <Card>
           <Body muted>{it.patients.tabComing[tab]}</Body>
@@ -304,6 +316,11 @@ export function PatientsScreen() {
 }
 
 const styles = StyleSheet.create({
+  rowBalance: {
+    fontFamily: fontFamily.semibold,
+    fontSize: font.small,
+    color: colors.status.toCollect.fg,
+  },
   flex: { flex: 1 },
   split: { flex: 1, flexDirection: 'row' },
   listPane: {

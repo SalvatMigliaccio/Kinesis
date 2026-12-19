@@ -10,18 +10,24 @@ import {
 } from '../domain/appointments';
 import {
   allocatedOnAppointment,
-  deleteAppointmentItems,
+  deleteAppointmentItemRow,
   deleteAppointmentRow,
   getAppointment,
   getAppointmentItems,
   insertAppointment,
   insertAppointmentItems,
   listAppointmentsBetween,
+  updateAppointmentItemRow,
   updateAppointmentRow,
   type AppointmentItemRow,
   type AppointmentRow,
 } from '../data/repositories/appointments';
 import { getPatient, updatePatientRow } from '../data/repositories/patients';
+import {
+  allocationsOfItem,
+  deleteAllocationsOfItems,
+  setAllocationAmount,
+} from '../data/repositories/payments';
 import type { AppContext } from './context';
 
 export type AppointmentSaveResult =
@@ -81,7 +87,8 @@ export function updateAppointment(
   id: string,
   input: AppointmentInput,
 ): AppointmentSaveResult {
-  if (!getAppointment(ctx.db, id)) return { ok: false, errors: ['not_found'] };
+  const row = getAppointment(ctx.db, id);
+  if (!row) return { ok: false, errors: ['not_found'] };
   const errors = check(ctx, input);
   if (errors.length) return { ok: false, errors };
   const now = ctx.now().toISOString();
@@ -94,10 +101,65 @@ export function updateAppointment(
       notes: input.notes?.trim() || null,
       updatedAt: now,
     });
-    deleteAppointmentItems(tx, id);
-    writeItems(c, id, input, now);
+    keepItemsAndPayments(c, id, input, now, row.patientId !== input.patientId);
   });
   return { ok: true, id };
+}
+
+/**
+ * Aggiorna le voci senza perdere i pagamenti (RF-CAL-08 CA3, RF-PAG-07): una voce con la stessa
+ * prestazione resta la stessa riga e conserva le sue ripartizioni; se il prezzo scende sotto il
+ * già pagato, la differenza torna libera sul pagamento (credito del paziente). Le voci tolte
+ * liberano le loro quote; cambiando paziente, le quote del vecchio paziente tornano a lui.
+ */
+function keepItemsAndPayments(
+  ctx: AppContext,
+  appointmentId: string,
+  input: AppointmentInput,
+  now: string,
+  patientChanged: boolean,
+) {
+  const existing = getAppointmentItems(ctx.db, appointmentId);
+  if (patientChanged)
+    deleteAllocationsOfItems(
+      ctx.db,
+      existing.map((e) => e.id),
+    );
+  const unused = [...existing];
+  const toInsert: AppointmentInput['items'] = [];
+  input.items.forEach((item, position) => {
+    const i = unused.findIndex((e) => e.treatmentTypeId === item.treatmentTypeId);
+    if (i < 0) {
+      toInsert.push(item);
+      return;
+    }
+    const [kept] = unused.splice(i, 1);
+    updateAppointmentItemRow(ctx.db, kept!.id, {
+      dueCents: item.dueCents,
+      position,
+      updatedAt: now,
+    });
+    let paid = 0;
+    for (const alloc of allocationsOfItem(ctx.db, kept!.id).reverse()) {
+      const allowed = Math.max(0, Math.min(alloc.amountCents, item.dueCents - paid));
+      if (allowed !== alloc.amountCents) setAllocationAmount(ctx.db, alloc.id, allowed, now);
+      paid += allowed;
+    }
+  });
+  for (const gone of unused) deleteAppointmentItemRow(ctx.db, gone.id);
+  const base = input.items.length - toInsert.length;
+  insertAppointmentItems(
+    ctx.db,
+    toInsert.map((item, k) => ({
+      id: ctx.newId(),
+      appointmentId,
+      treatmentTypeId: item.treatmentTypeId,
+      dueCents: item.dueCents,
+      position: input.items.indexOf(item) >= 0 ? input.items.indexOf(item) : base + k,
+      createdAt: now,
+      updatedAt: now,
+    })),
+  );
 }
 
 export type MoveResult =

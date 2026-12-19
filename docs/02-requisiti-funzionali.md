@@ -110,9 +110,15 @@ Dopo lo sblocco si apre la **Home** (C-09); il calendario resta a un tocco.
 **Priorità:** Must · **Milestone:** M1
 Valori disponibili: 15, 20, 30, 45 o 60 minuti (default 30, ⚠️ A-20). Determina le righe della griglia, la durata proposta toccando uno slot e il passo del drag & drop.
 
-### RF-IMP-03 — Giorni di chiusura (solo promemoria visivo)
-**Priorità:** Could · **Milestone:** M8
-- **CA1** Si possono segnare giorni o periodi di chiusura (es. "Ferie") che il calendario mostra in grigio. Non impediscono di creare appuntamenti.
+### RF-IMP-03 — Chiusure dello studio (promemoria visivo)
+**Priorità:** Should · **Milestone:** M4 (anticipato su richiesta, C-14)
+Le chiusure sono **a discrezione del professionista** e non impediscono di creare appuntamenti (D-01).
+- **CA1** Si possono segnare **periodi** di chiusura (es. "Ferie", "Santo patrono"), anche di un solo giorno, con una descrizione facoltativa. Il calendario li mostra in grigio.
+- **CA2** **Chiusura settimanale**: si scelgono i giorni della settimana in cui lo studio è sempre chiuso (default nessuno).
+- **CA3** **Festivi nazionali** italiani (Capodanno, Epifania, Pasqua, Pasquetta, 25 aprile, 1° maggio, 2 giugno, Ferragosto, Ognissanti, Immacolata, Natale, Santo Stefano), con Pasqua calcolata per ogni anno: tutti attivi di default, ognuno disattivabile.
+- **CA4** Nelle viste giorno e settimana una fascia indica il motivo della chiusura (es. "Studio chiuso: Natale"); nelle viste settimana e mese il giorno è in grigio.
+- **CA5** Creando o spostando un appuntamento in un giorno chiuso compare solo un **avviso**: si può salvare lo stesso.
+- **CA6** Periodi e impostazioni fanno parte del backup.
 
 ### RF-IMP-04 — Pagina Trattamenti (listino)
 **Priorità:** Must · **Milestone:** M1

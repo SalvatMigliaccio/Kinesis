@@ -1,12 +1,13 @@
-/** Dettaglio con azioni rapide (RF-CAL-13): Svolto, Modifica, Elimina, WhatsApp. */
+/** Dettaglio con azioni rapide (RF-CAL-13): Svolto, Segna pagato, Modifica, Elimina, WhatsApp. */
 import { router } from 'expo-router';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 
-import { paidOnAppointment } from '../../application/appointments';
+import { patientCredit } from '../../application/payments';
 import { appContext } from '../../application/runtime';
 import type { AppointmentView } from '../../data/repositories/appointments';
 import { appointmentTotal, durationMinutes, needsUpdate } from '../../domain/appointments';
-import { formatEuro } from '../../domain/money';
+import { formatEuro, sum } from '../../domain/money';
+import { paymentStatus, type PaymentStatus } from '../../domain/payments';
 import { serviceColor } from '../../domain/treatments';
 import { displayName, formatPhone } from '../../domain/patients';
 import { formatLocalDateShort, instantToLocalDate, instantToLocalTime } from '../../domain/time';
@@ -31,6 +32,33 @@ export function StatusBadge({ appointment }: { appointment: AppointmentView }) {
   );
 }
 
+const PAYMENT_TONE: Record<PaymentStatus, { bg: string; fg: string }> = {
+  free: colors.status.scheduled,
+  unpaid: colors.status.toCollect,
+  partial: colors.status.toCollect,
+  paid: colors.status.paid,
+};
+
+/** Stato di pagamento della seduta, con testo (non solo colore, RNF-USA-04). */
+export function appointmentPayment(appointment: AppointmentView) {
+  const due = sum(appointment.items.map((i) => i.dueCents));
+  const paid = sum(appointment.items.map((i) => Math.min(i.dueCents, i.paidCents)));
+  return { due, paid, residual: Math.max(0, due - paid), status: paymentStatus(due, paid) };
+}
+
+export function PaymentBadge({ appointment }: { appointment: AppointmentView }) {
+  const { status } = appointmentPayment(appointment);
+  const tone = PAYMENT_TONE[status];
+  return (
+    <View style={[styles.badge, { backgroundColor: tone.bg }]}>
+      <Text style={[styles.badgeText, { color: tone.fg }]}>
+        {status === 'paid' ? '€ ✓ ' : status === 'free' ? '' : '€ '}
+        {it.payments.status[status]}
+      </Text>
+    </View>
+  );
+}
+
 export function whenLabel(a: { startAt: string; endAt: string }): string {
   return `${formatLocalDateShort(instantToLocalDate(a.startAt))}, ${instantToLocalTime(
     a.startAt,
@@ -42,15 +70,24 @@ export function AppointmentDetail({
   onToggleDone,
   onEdit,
   onDelete,
+  onMarkPaid,
+  onRecordPayment,
+  onUseCredit,
 }: {
   appointment: AppointmentView;
   onToggleDone: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onMarkPaid: () => void;
+  onRecordPayment: () => void;
+  onUseCredit: () => void;
 }) {
   const a = it.appointment;
+  const p = it.payments;
   const total = appointmentTotal(appointment.items);
-  const paid = paidOnAppointment(appContext(), appointment.id);
+  const pay = appointmentPayment(appointment);
+  const paid = pay.paid;
+  const credit = pay.residual > 0 ? patientCredit(appContext(), appointment.patientId) : 0;
   const phoneDigits = appointment.phoneE164?.replace(/\D/g, '');
 
   return (
@@ -62,6 +99,7 @@ export function AppointmentDetail({
       </Body>
       <Row>
         <StatusBadge appointment={appointment} />
+        <PaymentBadge appointment={appointment} />
       </Row>
 
       <View style={styles.items}>
@@ -79,6 +117,27 @@ export function AppointmentDetail({
           </View>
         ) : null}
       </View>
+
+      {pay.due > 0 ? (
+        <View style={styles.payment}>
+          <Body small>
+            {p.paid}: {formatEuro(pay.paid)} · {p.residual}: {formatEuro(pay.residual)}
+          </Body>
+          <Row wrap>
+            {pay.residual > 0 ? (
+              <Button label={p.markPaid(formatEuro(pay.residual))} onPress={onMarkPaid} />
+            ) : null}
+            {credit > 0 ? (
+              <Button
+                label={p.useCredit(formatEuro(Math.min(credit, pay.residual)))}
+                variant="tonal"
+                onPress={onUseCredit}
+              />
+            ) : null}
+            <Button label={p.record} variant="text" onPress={onRecordPayment} />
+          </Row>
+        </View>
+      ) : null}
 
       {appointment.notes ? <Body muted>{appointment.notes}</Body> : null}
 
@@ -135,6 +194,7 @@ const styles = StyleSheet.create({
   itemName: { flex: 1, fontFamily: fontFamily.regular, fontSize: font.body, color: colors.text },
   price: { fontFamily: fontFamily.medium, fontSize: font.body, color: colors.text },
   totalLabel: { fontFamily: fontFamily.semibold },
+  payment: { gap: spacing.xs },
   danger: {
     marginTop: spacing.md,
     paddingTop: spacing.md,

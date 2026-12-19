@@ -86,6 +86,7 @@ Tabella originale degli scostamenti, per riferimento:
 | C-11 | **Pagamenti solo come registro**: l'app annota gli incassi avvenuti (contanti, carta col POS della professionista, bonifico) e calcola saldi e residui. **Non è un'app di pagamento**: niente elaborazione di pagamenti, POS integrati, pagamenti online o link di pagamento. | RF-PAG (già così), 01 §6 |
 | C-12 | **Google Drive solo manuale**: l'utente collega l'app al suo account Google e salva il backup con "Salva su Google Drive". Nessun backup automatico né frequenza. | RF-BAK-02 (CA1/CA2 Won't), RF-BAK-03, RF-BAK-05, RF-IMP-08, RNF-BAK-10/11/12, ADR-11, F-08, R-03, M3 |
 | C-13 | **Ripristino dall'elenco dei backup su Drive** dentro l'app (oltre all'importazione da file). | RF-BAK-04 CA1, ADR-11, M3 |
+| C-14 | **Chiusure settimanali, festivi e periodi a discrezione del professionista** (19/12/2026): giorni chiusi in grigio nel calendario, festivi nazionali disattivabili uno per uno, avviso ma nessun blocco sugli appuntamenti. | RF-IMP-03 (da Could/M8 a Should/M4) |
 
 ## 5. Elementi presenti nei requisiti ma assenti dai mockup
 

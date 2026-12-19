@@ -11,6 +11,7 @@ import { Body, Button, Card, Chip, Heading, Row, Screen, Title } from '../../ui/
 import { BackupCard } from '../backup/BackupCard';
 import { ProfileFields } from '../onboarding/ProfileFields';
 import { CalendarSettingsCard } from './CalendarSettingsCard';
+import { ClosuresCard } from './ClosuresCard';
 import { useDbQuery } from '../shared/useDbQuery';
 
 function ProfileCard() {
@@ -72,6 +73,7 @@ export function SettingsScreen() {
       <BackupCard />
       <TermCard />
       <CalendarSettingsCard />
+      <ClosuresCard />
       <Card>
         <Button label={it.settings.lock} variant="secondary" onPress={() => session.lock()} />
       </Card>

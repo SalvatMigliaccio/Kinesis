@@ -19,6 +19,7 @@ import {
   setAppointmentStatus,
 } from '../../application/appointments';
 import { appContext, runCommand } from '../../application/runtime';
+import { closuresBetween } from '../../application/closures';
 import {
   getCalendarDisplay,
   getCalendarView,
@@ -35,11 +36,18 @@ import {
 } from '../../domain/appointments';
 import { serviceColor } from '../../domain/treatments';
 import { formatEuro } from '../../domain/money';
+import { PAYMENT_METHOD_LABEL } from '../../domain/payments';
+import {
+  deletePayment,
+  markAppointmentPaid,
+  applyCreditToAppointment,
+} from '../../application/payments';
 import { formatLocalDateShort, instantToLocalDate, instantToLocalTime } from '../../domain/time';
 import { it } from '../../i18n/it';
 import { Chip, ConfirmButton } from '../../ui/components';
 import { colors, fontFamily, font, MIN_TOUCH, spacing } from '../../ui/theme';
 import { DatePickerGrid } from '../shared/DatePickerGrid';
+import { PaymentForm } from '../payments/PaymentForm';
 import { SidePanel } from '../shared/SidePanel';
 import { Toast, useToast } from '../shared/Toast';
 import { useDbQuery } from '../shared/useDbQuery';
@@ -55,10 +63,11 @@ type Panel =
   | { kind: 'new'; start: Date }
   | { kind: 'detail'; id: string }
   | { kind: 'edit'; id: string }
+  | { kind: 'payment'; id: string }
   | { kind: 'date' }
   | null;
 
-const TABLES = ['appointment', 'patient', 'treatment_type'] as const;
+const TABLES = ['appointment', 'patient', 'treatment_type', 'payment'] as const;
 
 const toLocalDate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -123,6 +132,25 @@ export function CalendarScreen() {
   const monthStart = startOfMonth(date);
   const fromIso = addDays(monthStart, -7).toISOString();
   const toIso = addDays(addMonths(monthStart, 1), 14).toISOString();
+  // Chiusure dello studio nella stessa finestra (RF-IMP-03): solo promemoria visivo.
+  const fromLocal = toLocalDate(addDays(monthStart, -7));
+  const toLocal = toLocalDate(addDays(addMonths(monthStart, 1), 14));
+  const closed = useDbQuery(
+    ['setting', 'calendar_closure'],
+    () => closuresBetween(appContext(), fromLocal, toLocal),
+    [fromLocal, toLocal],
+  );
+  const visibleClosures =
+    mode === 'month'
+      ? []
+      : (mode === 'day'
+          ? [date]
+          : Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(date, { weekStartsOn: 1 }), i))
+        )
+          .map((d) => ({ d, reason: closed.get(toLocalDate(d)) }))
+          .filter(
+            (x) => x.reason && !(mode === 'week' && display.hiddenDays.includes(x.d.getDay())),
+          );
   const views = useDbQuery([...TABLES], (db) => listAppointmentsBetween(db, fromIso, toIso), [
     fromIso,
     toIso,
@@ -140,6 +168,10 @@ export function CalendarScreen() {
       status: v.status,
       late: needsUpdate(v.status, v.endAt, now),
       itemCount: v.items.length,
+      // Da incassare (icona €): seduta svolta o passata con un residuo (RF-CAL-12 CA1).
+      toCollect:
+        (v.status === 'done' || Date.parse(v.endAt) <= now.getTime()) &&
+        v.items.some((i) => i.paidCents < i.dueCents),
       treatmentLabel: v.items.map((i) => i.treatmentName).join(' + '),
       timeLabel: instantToLocalTime(v.startAt),
       // Gli svolti non si trascinano (RF-CAL-09 CA5).
@@ -155,7 +187,10 @@ export function CalendarScreen() {
     [mode, dayFrom, dayTo],
   );
 
-  const selectedId = panel && (panel.kind === 'detail' || panel.kind === 'edit') ? panel.id : null;
+  const selectedId =
+    panel && (panel.kind === 'detail' || panel.kind === 'edit' || panel.kind === 'payment')
+      ? panel.id
+      : null;
   const selected = useDbQuery(
     [...TABLES],
     (db) => (selectedId ? getAppointmentView(db, selectedId) : undefined),
@@ -203,6 +238,16 @@ export function CalendarScreen() {
     });
   }
 
+  // "Segna pagato" (RF-PAG-01): un tocco, poi avviso con "Annulla" per circa 5 secondi.
+  function markPaid(appointmentId: string) {
+    const r = runCommand(['payment'], (ctx) => markAppointmentPaid(ctx, appointmentId));
+    if (!r.ok) return;
+    show({
+      text: it.payments.markedPaid(formatEuro(r.amountCents), PAYMENT_METHOD_LABEL[r.method]),
+      onUndo: () => runCommand(['payment'], (ctx) => deletePayment(ctx, r.paymentId)),
+    });
+  }
+
   const panelTitle =
     panel?.kind === 'date'
       ? c.pickDate
@@ -210,9 +255,11 @@ export function CalendarScreen() {
         ? it.appointment.newTitle
         : panel?.kind === 'edit'
           ? it.appointment.editTitle
-          : selected
-            ? capitalize(format(new Date(selected.startAt), 'EEEE d MMMM', { locale: itLocale }))
-            : '';
+          : panel?.kind === 'payment'
+            ? it.payments.newTitle
+            : selected
+              ? capitalize(format(new Date(selected.startAt), 'EEEE d MMMM', { locale: itLocale }))
+              : '';
 
   return (
     <View style={styles.root}>
@@ -247,6 +294,19 @@ export function CalendarScreen() {
           ))}
         </View>
       </View>
+      {visibleClosures.length ? (
+        <View style={styles.closedBanner} accessibilityRole="text">
+          <Text style={styles.closedText}>
+            {visibleClosures
+              .map(({ d, reason }) =>
+                mode === 'day'
+                  ? c.closedDayLabel(reason!.label)
+                  : `${format(d, 'EEE d', { locale: itLocale })}: ${reason!.label}`,
+              )
+              .join(' · ')}
+          </Text>
+        </View>
+      ) : null}
       {mode === 'day' && pastCount > 0 ? (
         <View style={styles.markPast}>
           <ConfirmButton
@@ -271,7 +331,10 @@ export function CalendarScreen() {
           dragStepMinutes={gridStep}
           timeslots={timeslotsFor(gridStep)}
           hiddenDays={mode === 'week' ? display.hiddenDays : []}
-          businessHours={() => ({ start: display.startHour, end: display.endHour })}
+          businessHours={(d) =>
+            closed.has(toLocalDate(d)) ? null : { start: display.startHour, end: display.endHour }
+          }
+          calendarCellStyle={(d) => (closed.has(toLocalDate(d)) ? styles.closedCell : undefined)}
           scrollOffsetMinutes={scrollOffset}
           getEventId={(e) => e.id}
           renderEvent={AppointmentBlock}
@@ -319,6 +382,14 @@ export function CalendarScreen() {
               onSaved={(id) => setPanel({ kind: 'detail', id })}
               onCancel={() => setPanel(null)}
             />
+          ) : panel.kind === 'payment' && selected ? (
+            <PaymentForm
+              key={selected.id}
+              patientId={selected.patientId}
+              appointmentId={selected.id}
+              onSaved={() => setPanel({ kind: 'detail', id: selected.id })}
+              onCancel={() => setPanel({ kind: 'detail', id: selected.id })}
+            />
           ) : panel.kind === 'edit' && selected ? (
             <AppointmentEditor
               key={selected.id}
@@ -340,6 +411,14 @@ export function CalendarScreen() {
               }
               onEdit={() => setPanel({ kind: 'edit', id: selected.id })}
               onDelete={() => remove(selected.id)}
+              onMarkPaid={() => markPaid(selected.id)}
+              onRecordPayment={() => setPanel({ kind: 'payment', id: selected.id })}
+              onUseCredit={() => {
+                const used = runCommand(['payment'], (ctx) =>
+                  applyCreditToAppointment(ctx, selected.id),
+                );
+                if (used > 0) show({ text: it.payments.creditUsed(formatEuro(used)) });
+              }}
             />
           ) : null}
         </SidePanel>
@@ -405,4 +484,13 @@ const styles = StyleSheet.create({
   },
   markPast: { paddingHorizontal: spacing.md, paddingTop: spacing.sm },
   calendar: { flex: 1 },
+  closedCell: { backgroundColor: '#ECEFF3' },
+  closedBanner: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    backgroundColor: '#ECEFF3',
+    borderBottomWidth: 1,
+    borderBottomColor: colors.divider,
+  },
+  closedText: { fontFamily: fontFamily.medium, fontSize: font.small, color: colors.textSecondary },
 });

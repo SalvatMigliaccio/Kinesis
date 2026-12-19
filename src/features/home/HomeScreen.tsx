@@ -8,6 +8,9 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { listAppointmentsBetween, nextAppointment } from '../../data/repositories/appointments';
 import { countPatients } from '../../data/repositories/patients';
+import { incomeBetween, toCollectBetween } from '../../data/repositories/payments';
+import { formatEuro } from '../../domain/money';
+import { monthBounds, percentChange } from '../../domain/payments';
 import { addDays, instantToLocalDate, localToInstant } from '../../domain/time';
 import { DownloadBackupButton, healthTone, useBackupStatus } from '../backup/BackupCard';
 import { AppointmentList } from '../calendar/AppointmentList';
@@ -34,6 +37,26 @@ export function HomeScreen() {
   const treatments = useDbQuery(['treatment_type'], (db) => listTreatments(db).length, []);
   const todayLocal = instantToLocalDate(now);
   const nowMinute = now.toISOString().slice(0, 16);
+  const bounds = monthBounds(todayLocal);
+  // Incassi del mese per data di incasso (criterio di cassa) e residui delle sedute del mese
+  // (RF-HOM-01 CA4). Solo registrazioni: nessun movimento di denaro passa dall'app.
+  const month = useDbQuery(
+    ['payment', 'appointment'],
+    (db) => {
+      const income = incomeBetween(db, bounds.first, bounds.last);
+      const previous = incomeBetween(db, bounds.prevFirst, bounds.prevLast);
+      return {
+        income,
+        change: percentChange(income, previous),
+        toCollect: toCollectBetween(
+          db,
+          localToInstant(bounds.first),
+          localToInstant(bounds.nextFirst),
+        ),
+      };
+    },
+    [bounds.first],
+  );
   const today = useDbQuery(
     ['appointment', 'patient', 'treatment_type'],
     (db) =>
@@ -87,6 +110,24 @@ export function HomeScreen() {
           <DownloadBackupButton variant="tonal" />
         </Card>
       ) : null}
+      <Card>
+        <Heading>{it.payments.homeTitle}</Heading>
+        <View style={styles.money}>
+          <View style={styles.moneyBox}>
+            <Text style={styles.moneyLabel}>{it.payments.homeIncome}</Text>
+            <Text style={styles.moneyValue}>{formatEuro(month.income)}</Text>
+            <Text style={styles.moneySub}>
+              {month.change === null
+                ? it.payments.homeNoPrevious
+                : it.payments.homeChange(`${month.change > 0 ? '+' : ''}${month.change}%`)}
+            </Text>
+          </View>
+          <View style={styles.moneyBox}>
+            <Text style={styles.moneyLabel}>{it.payments.homeToCollect}</Text>
+            <Text style={styles.moneyValue}>{formatEuro(month.toCollect)}</Text>
+          </View>
+        </View>
+      </Card>
       <Card>
         <Heading>{it.agenda.next}</Heading>
         {next ? (
@@ -148,6 +189,17 @@ export function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  money: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  moneyBox: {
+    flexGrow: 1,
+    minWidth: 160,
+    padding: 16,
+    borderRadius: 12,
+    backgroundColor: colors.background,
+  },
+  moneyLabel: { fontFamily: fontFamily.medium, fontSize: 13, color: colors.textMuted },
+  moneyValue: { fontFamily: fontFamily.semibold, fontSize: 24, color: colors.text },
+  moneySub: { fontFamily: fontFamily.regular, fontSize: 13, color: colors.textMuted },
   backupWarning: { fontFamily: fontFamily.semibold, fontSize: 15 },
   flex: { flex: 1, gap: 6 },
   hero: { flexDirection: 'row', alignItems: 'center', gap: 24 },

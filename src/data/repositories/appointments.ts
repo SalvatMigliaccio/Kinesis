@@ -16,6 +16,8 @@ export interface AppointmentItemView {
   treatmentName: string;
   color: string;
   dueCents: number;
+  /** Già ripartito sulla voce dai pagamenti registrati (RF-PAG). */
+  paidCents: number;
   planLineId: string | null;
 }
 
@@ -43,6 +45,7 @@ function attachItems(db: DbOrTx, rows: Omit<AppointmentView, 'items'>[]): Appoin
       treatmentName: treatmentType.name,
       color: treatmentType.color,
       dueCents: appointmentItem.dueCents,
+      paidCents: sql<number>`coalesce((select sum(pa.amount_cents) from payment_allocation pa where pa.appointment_item_id = ${appointmentItem.id}), 0)`,
       planLineId: appointmentItem.planLineId,
     })
     .from(appointmentItem)
@@ -56,7 +59,8 @@ function attachItems(db: DbOrTx, rows: Omit<AppointmentView, 'items'>[]): Appoin
     .orderBy(asc(appointmentItem.position))
     .all();
   const byAppointment = new Map<string, AppointmentItemView[]>();
-  for (const { appointmentId, ...item } of items) {
+  for (const { appointmentId, ...raw } of items) {
+    const item = { ...raw, paidCents: Number(raw.paidCents) };
     const list = byAppointment.get(appointmentId) ?? [];
     list.push(item);
     byAppointment.set(appointmentId, list);
@@ -194,4 +198,16 @@ export function countAppointmentsBetween(db: DbOrTx, fromIso: string, toIso: str
       .where(and(lt(appointment.startAt, toIso), gt(appointment.endAt, fromIso)))
       .get()?.n ?? 0
   );
+}
+
+export function updateAppointmentItemRow(
+  db: DbOrTx,
+  id: string,
+  values: Partial<NewAppointmentItemRow>,
+): void {
+  db.update(appointmentItem).set(values).where(eq(appointmentItem.id, id)).run();
+}
+
+export function deleteAppointmentItemRow(db: DbOrTx, id: string): void {
+  db.delete(appointmentItem).where(eq(appointmentItem.id, id)).run();
 }
