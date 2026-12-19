@@ -5,6 +5,8 @@ import type { AccessCodeProblem } from '../domain/security';
 export const it = {
   app: { name: 'Kinesis' },
   lock: {
+    working: 'Verifico il codice… può richiedere qualche secondo.',
+    failed: (detail: string) => `Sblocco non riuscito: ${detail}`,
     title: 'Kinesis è bloccata',
     enterPin: 'Inserisci il PIN',
     enterPassword: 'Inserisci la password',
@@ -15,6 +17,9 @@ export const it = {
     blockedFor: (seconds: number) => `Troppi tentativi. Riprova tra ${seconds} secondi.`,
   },
   setup: {
+    working:
+      'Preparo la cifratura dei dati: la prima volta può richiedere fino a un minuto. Non chiudere l’app.',
+    failed: (detail: string) => `Configurazione non riuscita: ${detail}`,
     title: 'Benvenuta in Kinesis',
     intro:
       'Scegli il codice che proteggerà l’app. Lo stesso codice cifra anche i backup: se lo dimentichi, i backup non si potranno più aprire.',

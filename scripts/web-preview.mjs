@@ -14,14 +14,32 @@ const ISOLATION_HEADERS = {
   'cross-origin-opener-policy': 'same-origin',
 };
 
-// Un solo comando con shell: evita l'avviso di Node sugli argomenti con `shell: true`.
-// Niente CI=1: in modalità CI Metro disattiva il ricaricamento automatico.
-const expo = spawn(`npx expo start --port ${EXPO_PORT}`, {
-  stdio: 'inherit',
-  shell: true,
-  env: { ...process.env, BROWSER: 'none' },
-});
-expo.on('exit', (code) => process.exit(code ?? 0));
+/** true se qualcosa ascolta già sulla porta (es. `npx expo start --dev-client` per il telefono). */
+function portInUse(port) {
+  return new Promise((resolve) => {
+    const socket = net.connect(port, '127.0.0.1');
+    socket.once('connect', () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once('error', () => resolve(false));
+  });
+}
+
+// Se Expo è già acceso (per il telefono) si riusa: telefono e browser condividono lo stesso server.
+// Altrimenti lo si avvia. Un solo comando con shell evita l'avviso di Node sugli argomenti; niente
+// CI=1, perché in modalità CI Metro disattiva il ricaricamento automatico.
+let expo = null;
+if (await portInUse(EXPO_PORT)) {
+  console.log(`Server di Expo già attivo sulla porta ${EXPO_PORT}: avvio solo il proxy.`);
+} else {
+  expo = spawn(`npx expo start --port ${EXPO_PORT}`, {
+    stdio: 'inherit',
+    shell: true,
+    env: { ...process.env, BROWSER: 'none' },
+  });
+  expo.on('exit', (code) => process.exit(code ?? 0));
+}
 
 function forward(req, res, attempt = 0) {
   const upstream = http.request(
@@ -78,6 +96,7 @@ server.listen(PORT, '127.0.0.1', () => {
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     server.close();
-    expo.kill(signal);
+    if (expo) expo.kill(signal);
+    else process.exit(0);
   });
 }

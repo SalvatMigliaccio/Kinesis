@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { session, type SessionState } from '../../application/session';
 import { it } from '../../i18n/it';
-import { Button, ErrorText, Field, Title } from '../../ui/components';
+import { Body, Button, ErrorText, Field, Title } from '../../ui/components';
 import { colors, spacing } from '../../ui/theme';
 import { useSession } from './useSession';
 
@@ -29,8 +29,16 @@ export function UnlockScreen() {
 
   async function submit() {
     setBusy(true);
-    const result = await session.unlockWithCode(code);
-    setBusy(false);
+    setError(null);
+    let result: Awaited<ReturnType<typeof session.unlockWithCode>>;
+    try {
+      result = await session.unlockWithCode(code);
+    } catch (e) {
+      setError(it.lock.failed(e instanceof Error ? e.message : String(e)));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (result.ok) return;
     setCode('');
     if (
@@ -60,6 +68,7 @@ export function UnlockScreen() {
         />
         {error && <ErrorText>{error}</ErrorText>}
         <Button label={it.lock.unlock} onPress={submit} busy={busy} disabled={!code} />
+        {busy ? <Body muted>{it.lock.working}</Body> : null}
         {biometricsAvailable && (
           <Button label={it.lock.useBiometrics} variant="secondary" onPress={tryBiometrics} />
         )}

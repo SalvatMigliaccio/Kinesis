@@ -34,6 +34,9 @@ export interface SessionState {
 /** Vero nell'anteprima web di sviluppo: dati non cifrati, nessuna biometria. */
 export const webDevPreview = isWebDevPreview;
 
+const WEB_PREVIEW_HINT =
+  'Anteprima web aperta dall’indirizzo sbagliato. Avvia "npm run web:preview" e apri http://localhost:8082 (la porta 8081 di Expo non basta per il database nel browser).';
+
 export const DEFAULT_LOCK_TIMEOUT_MS = 5 * 60_000;
 export const BACKGROUND_GRACE_MS = 30_000;
 
@@ -86,6 +89,12 @@ function enterUnlocked(dbKey: string) {
 
 export const session = {
   async start() {
+    // Nel browser il database (wa-sqlite) richiede l'isolamento cross-origin: lo dà solo il proxy
+    // di `npm run web:preview` (porta 8082), non il server di Expo sulla 8081.
+    if (isWebDevPreview && !(globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated) {
+      sessionStore.setState({ status: 'error', errorMessage: WEB_PREVIEW_HINT });
+      return;
+    }
     try {
       const [configured, biometricsAvailable, codeKind] = await Promise.all([
         security.isConfigured(),

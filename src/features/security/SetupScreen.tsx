@@ -21,9 +21,15 @@ export function SetupScreen() {
     }
     setBusy(true);
     setError(null);
-    const problem = await session.setup(kind, code);
-    setBusy(false);
-    if (problem) setError(it.codeProblems[problem]);
+    try {
+      const problem = await session.setup(kind, code);
+      if (problem) setError(it.codeProblems[problem]);
+    } catch (e) {
+      // Mai un pulsante in attesa per sempre: l'errore si mostra (es. archivio sicuro, memoria).
+      setError(it.setup.failed(e instanceof Error ? e.message : String(e)));
+    } finally {
+      setBusy(false);
+    }
   }
 
   const numeric = kind === 'pin';
@@ -63,6 +69,7 @@ export function SetupScreen() {
         />
         {error && <ErrorText>{error}</ErrorText>}
         <Button label={it.setup.save} onPress={submit} busy={busy} disabled={!code || !confirm} />
+        {busy ? <Body muted>{it.setup.working}</Body> : null}
         <Body muted>{it.setup.biometricsNote}</Body>
       </View>
     </ScrollView>
