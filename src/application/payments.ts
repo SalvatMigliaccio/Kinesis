@@ -15,6 +15,7 @@ import {
   insertPayment,
   lastPaymentMethod,
   listPatientPayments,
+  openSessionRows,
   patientItemBalances,
   updatePaymentRow,
   type ItemBalanceRow,
@@ -33,6 +34,7 @@ import {
   type PaymentMethod,
 } from '../domain/payments';
 import { instantToLocalDate } from '../domain/time';
+import { groupToCollect, type ToCollectSummary } from '../domain/toCollect';
 import type { AppContext } from './context';
 
 const toOpen = (r: ItemBalanceRow): OpenItem => ({
@@ -233,4 +235,15 @@ export function getPaymentWithAllocations(
       amountCents: a.amountCents,
     })),
   };
+}
+
+/**
+ * Elenco "da incassare" (RF-REP-04 base). Con un periodo si considerano solo le sedute che
+ * iniziano nel periodo (CA1b).
+ */
+export function toCollectList(
+  ctx: AppContext,
+  period?: { startAt: string; endAt: string },
+): ToCollectSummary {
+  return groupToCollect(openSessionRows(ctx.db, period?.startAt, period?.endAt), ctx.now());
 }

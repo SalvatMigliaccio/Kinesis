@@ -16,6 +16,7 @@ import {
   patientAccount,
   patientCredit,
   recordPayment,
+  toCollectList,
   updatePayment,
   applyCreditToAppointment,
 } from '../../src/application/payments';
@@ -202,5 +203,22 @@ describe('pagamenti come registro degli incassi', () => {
     expect(del.ok && del.paidCents).toBe(5000);
     expect(patientCredit(ctx, patientId)).toBe(5000);
     expect(incomeBetween(ctx.db, '2026-12-01', '2026-12-31')).toBe(5000);
+  });
+
+  it('elenco da incassare: svolte e future, con filtro per periodo', () => {
+    const { ctx, tecarId, book } = setup();
+    const past = book('2026-12-10T08:00:00Z', [{ treatmentTypeId: tecarId, dueCents: 5000 }]);
+    book('2026-12-29T08:00:00Z', [{ treatmentTypeId: tecarId, dueCents: 4500 }]);
+    book('2027-01-12T08:00:00Z', [{ treatmentTypeId: tecarId, dueCents: 4000 }]);
+    const paid = book('2026-12-11T08:00:00Z', [{ treatmentTypeId: tecarId, dueCents: 5000 }]);
+    markAppointmentPaid(ctx, paid);
+    const all = toCollectList(ctx);
+    expect(all).toMatchObject({ totalCents: 13500, pastCents: 5000, futureCents: 8500 });
+    expect(all.patients[0]?.past.map((s) => s.appointmentId)).toEqual([past]);
+    const december = toCollectList(ctx, {
+      startAt: '2026-11-30T23:00:00.000Z',
+      endAt: '2026-12-31T23:00:00.000Z',
+    });
+    expect(december.totalCents).toBe(9500);
   });
 });

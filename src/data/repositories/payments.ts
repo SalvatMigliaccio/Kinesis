@@ -2,7 +2,14 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 
 import type { PaymentMethod } from '../../domain/payments';
-import { appointment, appointmentItem, payment, paymentAllocation, treatmentType } from '../schema';
+import {
+  appointment,
+  appointmentItem,
+  patient,
+  payment,
+  paymentAllocation,
+  treatmentType,
+} from '../schema';
 import type { DbOrTx } from '../types';
 
 export type PaymentRow = typeof payment.$inferSelect;
@@ -272,4 +279,39 @@ export function setAllocationAmount(
 export function deleteAllocationsOfItems(db: DbOrTx, itemIds: string[]): void {
   if (itemIds.length)
     db.delete(paymentAllocation).where(inArray(paymentAllocation.appointmentItemId, itemIds)).run();
+}
+
+/**
+ * Voci con un residuo di tutti i pazienti, per l'elenco "da incassare" (RF-REP-04).
+ * Con `fromIso`/`toIso` si limita alle sedute con inizio nel periodo.
+ */
+export function openSessionRows(db: DbOrTx, fromIso?: string, toIso?: string) {
+  const residualSql = sql<number>`${appointmentItem.dueCents} - coalesce((select sum(pa.amount_cents) from payment_allocation pa where pa.appointment_item_id = ${appointmentItem.id}), 0)`;
+  return db
+    .select({
+      patientId: patient.id,
+      firstName: patient.firstName,
+      lastName: patient.lastName,
+      phoneE164: patient.phoneE164,
+      appointmentId: appointment.id,
+      startAt: appointment.startAt,
+      endAt: appointment.endAt,
+      treatmentName: treatmentType.name,
+      residualCents: residualSql,
+    })
+    .from(appointmentItem)
+    .innerJoin(appointment, eq(appointment.id, appointmentItem.appointmentId))
+    .innerJoin(patient, eq(patient.id, appointment.patientId))
+    .innerJoin(treatmentType, eq(treatmentType.id, appointmentItem.treatmentTypeId))
+    .where(
+      and(
+        isNull(appointmentItem.planLineId),
+        sql`${residualSql} > 0`,
+        fromIso ? gte(appointment.startAt, fromIso) : undefined,
+        toIso ? sql`${appointment.startAt} < ${toIso}` : undefined,
+      ),
+    )
+    .orderBy(asc(appointment.startAt), asc(appointmentItem.position))
+    .all()
+    .map((r) => ({ ...r, residualCents: Number(r.residualCents) }));
 }

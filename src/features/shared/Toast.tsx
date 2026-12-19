@@ -8,6 +8,8 @@ export interface ToastMessage {
   text: string;
   /** Azione "Annulla" disponibile per la durata dell'avviso (RF-CAL-09 CA4, RF-CAL-15 CA1). */
   onUndo?: () => void;
+  /** Seconda azione facoltativa, es. "Modifica" dopo "Segna pagato" (RF-PAG-01 CA1). */
+  action?: { label: string; onPress: () => void };
 }
 
 /** Avviso in basso che sparisce da solo dopo ~5 secondi. */
@@ -42,6 +44,18 @@ export function Toast({ toast, onHide }: { toast: ToastMessage | null; onHide: (
     <View style={styles.wrap} pointerEvents="box-none">
       <View style={styles.toast} accessibilityLiveRegion="polite" accessibilityRole="alert">
         <Text style={styles.text}>{toast.text}</Text>
+        {toast.action ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              toast.action?.onPress();
+              onHide();
+            }}
+            style={styles.action}
+          >
+            <Text style={styles.actionText}>{toast.action.label}</Text>
+          </Pressable>
+        ) : null}
         {toast.onUndo ? (
           <Pressable
             accessibilityRole="button"

@@ -63,7 +63,7 @@ type Panel =
   | { kind: 'new'; start: Date }
   | { kind: 'detail'; id: string }
   | { kind: 'edit'; id: string }
-  | { kind: 'payment'; id: string }
+  | { kind: 'payment'; id: string; paymentId?: string }
   | { kind: 'date' }
   | null;
 
@@ -245,6 +245,10 @@ export function CalendarScreen() {
     show({
       text: it.payments.markedPaid(formatEuro(r.amountCents), PAYMENT_METHOD_LABEL[r.method]),
       onUndo: () => runCommand(['payment'], (ctx) => deletePayment(ctx, r.paymentId)),
+      action: {
+        label: it.payments.edit,
+        onPress: () => setPanel({ kind: 'payment', id: appointmentId, paymentId: r.paymentId }),
+      },
     });
   }
 
@@ -256,7 +260,9 @@ export function CalendarScreen() {
         : panel?.kind === 'edit'
           ? it.appointment.editTitle
           : panel?.kind === 'payment'
-            ? it.payments.newTitle
+            ? panel.paymentId
+              ? it.payments.editTitle
+              : it.payments.newTitle
             : selected
               ? capitalize(format(new Date(selected.startAt), 'EEEE d MMMM', { locale: itLocale }))
               : '';
@@ -384,10 +390,12 @@ export function CalendarScreen() {
             />
           ) : panel.kind === 'payment' && selected ? (
             <PaymentForm
-              key={selected.id}
+              key={`${selected.id}-${panel.paymentId ?? 'new'}`}
               patientId={selected.patientId}
               appointmentId={selected.id}
+              {...(panel.paymentId ? { paymentId: panel.paymentId } : {})}
               onSaved={() => setPanel({ kind: 'detail', id: selected.id })}
+              onDeleted={() => setPanel({ kind: 'detail', id: selected.id })}
               onCancel={() => setPanel({ kind: 'detail', id: selected.id })}
             />
           ) : panel.kind === 'edit' && selected ? (

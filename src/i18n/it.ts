@@ -281,6 +281,19 @@ export const it = {
     homeNoPrevious: 'Nessun incasso il mese scorso',
     openBalance: 'Saldo aperto',
   },
+  toCollect: {
+    title: 'Da incassare',
+    intro: 'Sedute con un importo ancora da ricevere, già svolte o prenotate.',
+    total: 'Totale da incassare',
+    past: 'Già svolte',
+    future: 'Future',
+    periods: { all: 'Tutto', month: 'Mese', quarter: 'Trimestre', year: 'Anno' },
+    empty: 'Niente da incassare in questo periodo.',
+    daysAgo: (n: number) => (n === 0 ? 'oggi' : n === 1 ? 'ieri' : `${n} giorni fa`),
+    record: 'Registra',
+    whatsapp: 'WhatsApp',
+    reportsSoon: 'I resoconti per settimana, mese, trimestre e anno arrivano più avanti (M7).',
+  },
   backup: {
     title: 'Backup',
     intro:
