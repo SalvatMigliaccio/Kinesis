@@ -108,10 +108,7 @@ export function AppointmentDetail({
   const pay = appointmentPayment(appointment);
   const planInfo = itemsPlanInfo(appContext(), appointment.items);
   // Le voci dei percorsi anticipati o a rate si pagano sul percorso (RF-PIA-06 CA1).
-  const onPlan = (itemId: string) => {
-    const mode = planInfo.get(itemId)?.mode;
-    return mode === 'upfront' || mode === 'installments';
-  };
+  const onPlan = (itemId: string) => planInfo.get(itemId)?.paidOnPlan ?? false;
   const payableResidual = sum(
     appointment.items
       .filter((i) => !onPlan(i.id))

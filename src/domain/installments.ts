@@ -111,3 +111,62 @@ export function nextInstallmentToPay(
 ): InstallmentStatus | null {
   return statuses.find((s) => s.state !== 'paid') ?? null;
 }
+
+/**
+ * Ricalcolo delle rate quando cambia il totale (RF-PIA-07 CA4): le rate già pagate restano come
+ * sono, quanto manca si divide in parti uguali sulle altre, senza scendere sotto quanto una rata ha
+ * già ricevuto. Se sono tutte pagate e il totale è cresciuto, si aggiunge una rata un mese dopo
+ * l'ultima.
+ */
+export function recalcInstallments(
+  statuses: readonly InstallmentStatus[],
+  newTotal: Cents,
+): Installment[] {
+  const sorted = [...statuses].sort((a, b) => (a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : 0));
+  const out: { dueOn: LocalDate; amountCents: Cents }[] = [];
+  let left = newTotal;
+  // Il totale può scendere sotto quanto è già stato pagato: le ultime rate pagate si riducono.
+  for (const s of sorted.filter((x) => x.coveredCents === x.amountCents)) {
+    const amountCents = Math.min(left, s.amountCents);
+    if (amountCents > 0) out.push({ dueOn: s.dueOn, amountCents });
+    left -= amountCents;
+  }
+  let open = sorted.filter((x) => x.coveredCents < x.amountCents);
+  while (left > 0 && open.length > 0) {
+    const [first, ...rest] = open as [InstallmentStatus, ...InstallmentStatus[]];
+    const share = splitEvenly(left, open.length)[0]!;
+    const amountCents = Math.min(left, Math.max(share, first.coveredCents, 1));
+    out.push({ dueOn: first.dueOn, amountCents: rest.length ? amountCents : left });
+    left -= rest.length ? amountCents : left;
+    open = rest;
+  }
+  if (left > 0) {
+    const last = sorted.at(-1);
+    if (last) out.push({ dueOn: addMonths(last.dueOn, 1), amountCents: left });
+  }
+  return out
+    .sort((a, b) => (a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : 0))
+    .map((i, k) => ({ number: k + 1, ...i }));
+}
+
+export type InstallmentsError =
+  'installments_count' | 'installments_invalid' | 'installments_total';
+
+/** Controllo delle rate scritte a mano: importi positivi, date valide, somma uguale al totale. */
+export function validateInstallments(
+  list: readonly { dueOn: LocalDate; amountCents: Cents }[],
+  total: Cents,
+  min = 2,
+): InstallmentsError | null {
+  if (list.length < min) return 'installments_count';
+  if (
+    list.some(
+      (i) =>
+        !Number.isInteger(i.amountCents) ||
+        i.amountCents <= 0 ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(i.dueOn),
+    )
+  )
+    return 'installments_invalid';
+  return sum(list.map((i) => i.amountCents)) === total ? null : 'installments_total';
+}

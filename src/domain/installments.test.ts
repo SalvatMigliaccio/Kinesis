@@ -6,6 +6,7 @@ import {
   nextInstallmentToPay,
   parseCadence,
   proposeInstallments,
+  recalcInstallments,
 } from './installments';
 
 describe('proposta delle rate', () => {
@@ -59,5 +60,49 @@ describe('stato delle rate', () => {
     const s = installmentStatuses(rate, 90000, '2027-06-01');
     expect(s.every((x) => x.state === 'paid')).toBe(true);
     expect(nextInstallmentToPay(s)).toBeNull();
+  });
+});
+
+describe('ricalcolo delle rate', () => {
+  const rate = proposeInstallments(90000, 3, { kind: 'monthly' }, '2026-10-01');
+  const recalc = (paid: number, total: number) =>
+    recalcInstallments(installmentStatuses(rate, paid, '2026-10-15'), total).map((i) => [
+      i.number,
+      i.dueOn,
+      i.amountCents,
+    ]);
+
+  it('lascia le rate pagate e divide il resto sulle altre', () => {
+    expect(recalc(30000, 100001)).toEqual([
+      [1, '2026-10-01', 30000],
+      [2, '2026-11-01', 35000],
+      [3, '2026-12-01', 35001],
+    ]);
+  });
+
+  it('una rata già coperta in parte non scende sotto quanto ha ricevuto', () => {
+    expect(recalc(55000, 60000)).toEqual([
+      [1, '2026-10-01', 30000],
+      [2, '2026-11-01', 25000],
+      [3, '2026-12-01', 5000],
+    ]);
+  });
+
+  it('tutte pagate: aggiunge una rata un mese dopo; totale ridotto: toglie le rate vuote', () => {
+    expect(recalc(90000, 95000).at(-1)).toEqual([4, '2027-01-01', 5000]);
+    expect(recalc(30000, 30000)).toEqual([[1, '2026-10-01', 30000]]);
+    expect(recalc(90000, 40000)).toEqual([
+      [1, '2026-10-01', 30000],
+      [2, '2026-11-01', 10000],
+    ]);
+  });
+
+  it('la somma è sempre uguale al nuovo totale', () => {
+    for (const paid of [0, 1, 29999, 30000, 45000, 90000])
+      for (const total of [1, 2, 30001, 77777, 90000, 123457]) {
+        const list = recalcInstallments(installmentStatuses(rate, paid, '2026-10-15'), total);
+        expect(installmentsMatchTotal(list, total)).toBe(true);
+        expect(list.every((i) => i.amountCents > 0)).toBe(true);
+      }
   });
 });

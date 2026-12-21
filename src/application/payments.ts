@@ -37,7 +37,7 @@ import { instantToLocalDate } from '../domain/time';
 import { groupToCollect, type ToCollectSummary } from '../domain/toCollect';
 import { activePrepaidPlans } from '../data/repositories/plans';
 import type { AppContext } from './context';
-import { planDetail } from './plans';
+import { deletePlanPayment, patientPlans, planDetail, type PlanDetail } from './plans';
 
 const toOpen = (r: ItemBalanceRow): OpenItem => ({
   itemId: r.itemId,
@@ -96,7 +96,8 @@ export function recordPayment(
 /** Modifica (RF-PAG-06 CA1): i residui si calcolano escludendo le quote di questo pagamento. */
 export function updatePayment(ctx: AppContext, id: string, input: PaymentInput): PaymentSaveResult {
   const row = getPayment(ctx.db, id);
-  if (!row) return { ok: false, errors: ['not_found'] };
+  // Gli incassi di un percorso si correggono con `updatePlanPayment`, che ricalcola le coperture.
+  if (!row || row.planId) return { ok: false, errors: ['not_found'] };
   const items = patientItemBalances(ctx.db, row.patientId, id).map(toOpen);
   const errors = validatePayment(input, items);
   if (errors.length) return { ok: false, errors };
@@ -118,7 +119,9 @@ export function updatePayment(ctx: AppContext, id: string, input: PaymentInput):
 
 /** Eliminazione (RF-PAG-06 CA2): le sedute coperte tornano da incassare per la loro parte. */
 export function deletePayment(ctx: AppContext, id: string): boolean {
-  if (!getPayment(ctx.db, id)) return false;
+  const row = getPayment(ctx.db, id);
+  if (!row) return false;
+  if (row.planId) return deletePlanPayment(ctx, id);
   deletePaymentRow(ctx.db, id);
   return true;
 }
@@ -201,17 +204,29 @@ export function patientAccount(
   balance: PatientBalance;
   openItems: ItemBalanceRow[];
   payments: ReturnType<typeof listPatientPayments>;
+  plans: PlanDetail[];
 } {
   const now = ctx.now().toISOString();
   const items = patientItemBalances(ctx.db, patientId);
   const payments = listPatientPayments(ctx.db, patientId).filter((p) => p.kind === 'payment');
+  const plans = patientPlans(ctx, patientId);
+  const active = plans.filter((d) => d.plan.status === 'active');
+  const activeIds = new Set(active.map((d) => d.plan.id));
   const balance = patientBalance(
     items.map((i) => ({ ...toOpen(i), future: i.startAt > now })),
-    payments
-      .filter((p) => p.planId == null)
-      .map((p) => ({ amountCents: p.amountCents, allocatedCents: p.allocatedCents })),
+    // Il non usato di un percorso in corso è disponibile sul percorso, non credito (RF-PAG-05).
+    payments.map((p) => ({
+      amountCents: p.amountCents,
+      allocatedCents: p.planId && activeIds.has(p.planId) ? p.amountCents : p.allocatedCents,
+    })),
+    active
+      .filter((d) => d.plan.paymentMode !== 'per_session')
+      .map((d) => ({
+        openCents: Math.max(0, d.totalCents - d.paidCents),
+        overdueCents: sum(d.dues.filter((x) => x.overdue).map((x) => x.openCents)),
+      })),
   );
-  return { balance, openItems: items.filter((i) => residual(i) > 0), payments };
+  return { balance, openItems: items.filter((i) => residual(i) > 0), payments, plans };
 }
 
 /** Voci aperte del paziente per il modulo di un pagamento (escludendo, in modifica, quello stesso). */
@@ -247,22 +262,18 @@ export function toCollectList(
   ctx: AppContext,
   period?: { startAt: string; endAt: string },
 ): ToCollectSummary {
-  // Percorsi anticipati e a rate: quanto manca al totale, con le rate scadute in evidenza. Con un
-  // periodo contano solo le rate in scadenza nel periodo (CA1b).
+  // Percorsi anticipati e a rate: quanto manca al totale, con lo scaduto in evidenza. Con un
+  // periodo contano solo le scadenze nel periodo (CA1b).
   const planRows = activePrepaidPlans(ctx.db).flatMap((pl) => {
     const d = planDetail(ctx, pl.planId);
     if (!d) return [];
-    const startOn = period ? instantToLocalDate(period.startAt) : null;
-    const endOn = period ? instantToLocalDate(period.endAt) : null;
-    const inPeriod = d.installments.filter(
-      (i) => !period || (i.dueOn >= startOn! && i.dueOn < endOn!),
-    );
+    const from = period ? instantToLocalDate(period.startAt) : null;
+    const to = period ? instantToLocalDate(period.endAt) : null;
+    const dues = d.dues.filter((x) => !period || (x.dueOn >= from! && x.dueOn < to!));
     const openCents = period
-      ? sum(inPeriod.map((i) => i.amountCents - i.coveredCents))
+      ? sum(dues.map((x) => x.openCents))
       : Math.max(0, d.totalCents - d.paidCents);
-    const overdueCents = sum(
-      inPeriod.filter((i) => i.state === 'overdue').map((i) => i.amountCents - i.coveredCents),
-    );
+    const overdueCents = sum(dues.filter((x) => x.overdue).map((x) => x.openCents));
     return [{ ...pl, openCents, overdueCents }];
   });
   return groupToCollect(
@@ -270,4 +281,9 @@ export function toCollectList(
     ctx.now(),
     planRows,
   );
+}
+
+/** Da incassare per paziente (sedute e percorsi), per il filtro "Saldo aperto" (RF-PAZ-08 CA2). */
+export function openBalances(ctx: AppContext): Map<string, number> {
+  return new Map(toCollectList(ctx).patients.map((p) => [p.patientId, p.totalCents]));
 }

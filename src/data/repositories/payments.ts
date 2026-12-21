@@ -18,10 +18,11 @@ export type NewAllocationRow = typeof paymentAllocation.$inferInsert;
 
 /**
  * Voci che si pagano seduta per seduta: senza percorso, o di un percorso "a seduta". Quelle dei
- * percorsi anticipati o a rate sono coperte dai pagamenti del percorso (RF-PIA-06 CA1).
+ * percorsi anticipati o a rate in corso sono coperte dai pagamenti del percorso (RF-PIA-06 CA1); a
+ * percorso chiuso, quanto resta sulle sue sedute si incassa seduta per seduta.
  */
 function payableBySession() {
-  return sql`(${appointmentItem.planLineId} is null or exists (select 1 from plan_line pl join treatment_plan tp on tp.id = pl.plan_id where pl.id = ${appointmentItem.planLineId} and tp.payment_mode = 'per_session'))`;
+  return sql`(${appointmentItem.planLineId} is null or exists (select 1 from plan_line pl join treatment_plan tp on tp.id = pl.plan_id where pl.id = ${appointmentItem.planLineId} and (tp.payment_mode = 'per_session' or tp.status <> 'active')))`;
 }
 
 /** Voce di seduta con dovuto e quanto già ripartito (escluso, se indicato, un pagamento). */
@@ -231,45 +232,6 @@ export function lastPaymentMethod(db: DbOrTx): PaymentMethod | undefined {
     .orderBy(desc(payment.createdAt))
     .limit(1)
     .get()?.method;
-}
-
-/** Da incassare per paziente (sedute svolte e prenotate), per il filtro "Saldo aperto". */
-export function openBalanceByPatient(db: DbOrTx): Map<string, number> {
-  const rows = db
-    .select({
-      patientId: appointment.patientId,
-      open: sql<number>`sum(max(0, ${appointmentItem.dueCents} - coalesce((select sum(pa.amount_cents) from payment_allocation pa where pa.appointment_item_id = ${appointmentItem.id}), 0)))`,
-    })
-    .from(appointmentItem)
-    .innerJoin(appointment, eq(appointment.id, appointmentItem.appointmentId))
-    .where(payableBySession())
-    .groupBy(appointment.patientId)
-    .all();
-  return new Map(
-    rows.map((r) => [r.patientId, Number(r.open)]).filter(([, v]) => Number(v) > 0) as [
-      string,
-      number,
-    ][],
-  );
-}
-
-/** Da incassare per le sedute con inizio nel periodo (Home, RF-HOM-01 CA4). */
-export function toCollectBetween(db: DbOrTx, fromIso: string, toIso: string): number {
-  const row = db
-    .select({
-      open: sql<number>`coalesce(sum(max(0, ${appointmentItem.dueCents} - coalesce((select sum(pa.amount_cents) from payment_allocation pa where pa.appointment_item_id = ${appointmentItem.id}), 0))), 0)`,
-    })
-    .from(appointmentItem)
-    .innerJoin(appointment, eq(appointment.id, appointmentItem.appointmentId))
-    .where(
-      and(
-        payableBySession(),
-        gte(appointment.startAt, fromIso),
-        sql`${appointment.startAt} < ${toIso}`,
-      ),
-    )
-    .get();
-  return Number(row?.open ?? 0);
 }
 
 /** Ripartizioni di una voce, dalla più recente (per ridurle quando il prezzo scende). */

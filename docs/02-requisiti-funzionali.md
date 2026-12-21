@@ -385,11 +385,11 @@ Per ogni piano e per ogni riga l'app mostra:
 ### RF-PIA-05 — Modifica del piano
 **Priorità:** Must · **Milestone:** M5
 - **CA1** Il numero di sedute di una riga si può **sempre aumentare** (anche a piano completato, che torna attivo) e ridurre fino a svolte + prenotate.
-- **CA2** Si possono aggiungere righe a un piano attivo; una riga con sedute svolte o pagamenti non si elimina, si può solo ridurre.
+- **CA2** Si possono aggiungere righe a un piano attivo; una riga con sedute svolte o prenotate non si elimina, si può solo ridurre. L'ultima riga non si toglie.
 - **CA3** Cambiare il prezzo concordato di una riga chiede se applicarlo anche alle sedute **future non pagate** già in calendario; le sedute svolte mantengono il prezzo che avevano.
-- **CA4** Cambiare la modalità di pagamento è consentito solo se il piano non ha ancora pagamenti; altrimenti l'app spiega perché non si può. ⚠️ A-37
+- **CA4** Cambiare la modalità di pagamento è consentito solo se il piano **e le sue sedute** non hanno ancora pagamenti; altrimenti l'app spiega perché non si può. ⚠️ A-37
 - **CA5** *(Should)* Ogni modifica a sedute, prezzi e modalità viene registrata con data, valore precedente e nuovo valore, e lo storico è visibile nel dettaglio del piano.
-- **CA6** **Nuovo ciclo** (C-15): a ciclo finito, o quando serve, "Nuovo ciclo" crea un nuovo percorso per lo stesso paziente con le stesse righe (prestazioni, sedute, prezzi concordati), la stessa modalità di pagamento (per le rate: stesso numero, mensili dalla nuova data di inizio) e lo stesso schema settimanale, pronto per generare le sedute. In alternativa, "Aggiungi sedute" (+1, +5, +10) allunga una riga del percorso esistente.
+- **CA6** **Nuovo ciclo** (C-15): a ciclo finito, o quando serve, "Nuovo ciclo" crea un nuovo percorso per lo stesso paziente con le stesse righe (prestazioni, sedute, prezzi concordati), la stessa modalità di pagamento (per le rate: stesso numero e stessa cadenza, dalla nuova data di inizio) e lo stesso schema settimanale, pronto per generare le sedute. In alternativa, "Aggiungi sedute" (+1, +5, +10) allunga una riga del percorso esistente.
 
 ### RF-PIA-06 — Modalità di pagamento del piano
 **Priorità:** Must · **Milestone:** M5
@@ -406,13 +406,14 @@ Per ogni piano e per ogni riga l'app mostra:
 - **CA1** Per la modalità a rate si indicano il **numero di rate** e la **cadenza** (mensile di default, oppure ogni N settimane) con la data della prima rata; l'app propone importi uguali (con l'eventuale resto di centesimi sull'ultima rata) e le date. Importi e date restano modificabili, purché la somma sia uguale al totale del piano. ⚠️ A-38
 - **CA2** Ogni rata ha uno stato **calcolato**: *pagata*, *parzialmente pagata*, *da pagare*, *scaduta* (data superata e non coperta). I pagamenti sul piano coprono le rate in ordine di scadenza.
 - **CA3** Dal dettaglio del piano, "Registra rata" propone l'importo della prima rata non coperta, con data di oggi e l'ultimo metodo usato (2 tocchi, come "Segna pagato").
-- **CA4** Se il totale del piano cambia (sedute aggiunte o tolte, prezzo modificato), l'app propone di ricalcolare le rate **non ancora pagate**.
+- **CA4** Se il totale del piano cambia (sedute aggiunte o tolte, prezzo modificato), l'app propone di ricalcolare le rate **non ancora pagate**: quelle pagate restano uguali, il resto si divide in parti uguali sulle altre; se sono tutte pagate si aggiunge una rata un mese dopo l'ultima. La proposta si può ritoccare prima di salvare.
 - **CA5** Nell'elenco da incassare (RF-REP-04) e nella scheda paziente compaiono le **rate scadute**; *(Should)* il pulsante WhatsApp della rata apre un promemoria di pagamento con un testo modificabile.
 
 ### RF-PIA-08 — Chiusura o interruzione del piano
 **Priorità:** Must · **Milestone:** M5
 - **CA1** "Chiudi piano" lo segna come **concluso**; "Interrompi piano" lo segna come **interrotto** e propone di eliminare le sedute future ancora Programmate, con una conferma che ne indica il numero.
 - **CA2** Se resta un importo pagato e non utilizzato da sedute svolte, l'app lo mostra e propone di trasformarlo in **credito** del paziente (RF-PAG-08). Le rate non ancora scadute vengono annullate. ⚠️ A-39
+- **CA2b** Le sedute rimaste di un piano chiuso e non ancora coperte tornano **da incassare una per una** ("Segna pagato"); riaprendo il piano, quanto pagato così conta nel piano.
 - **CA3** Un piano chiuso o interrotto non viene più proposto per i nuovi appuntamenti, ma si può riaprire.
 
 ---
@@ -456,7 +457,7 @@ Dal dettaglio di un piano (o dalla scheda paziente), "Registra anticipo" o "Regi
 
 ### RF-PAG-06 — Modifica e annullamento di un pagamento
 **Priorità:** Must · **Milestone:** M4
-- **CA1** Di un pagamento si possono modificare importo, data, metodo, note e ripartizioni.
+- **CA1** Di un pagamento si possono modificare importo, data, metodo, note e ripartizioni. Per un incasso su un piano le ripartizioni si ricalcolano da sole; l'importo non può scendere sotto la parte già usata come credito altrove.
 - **CA2** L'eliminazione chiede conferma; le sedute coperte tornano "da incassare" per la parte corrispondente.
 
 ### RF-PAG-07 — Prezzo della seduta modificabile
@@ -593,7 +594,7 @@ Ogni documento ha:
 ### RF-REP-04 — Elenco da incassare
 **Priorità:** Must · **Milestone:** M4 (base) / M7
 - **CA1** Elenco delle sedute con residuo > 0, sia **svolte** sia **prenotate in calendario** (D-04b), raggruppate per paziente e divise in "Già svolte" (con i giorni trascorsi) e "Future". Per i piani **anticipati** e **a rate** compare una riga per piano (totale − pagato), con in evidenza le **rate scadute** (RF-PIA-07), invece delle singole sedute.
-- **CA1b** Filtro per periodo (mese, trimestre, anno) sulla data della seduta o della scadenza della rata.
+- **CA1b** Filtro per periodo (mese, trimestre, anno) sulla data della seduta, della scadenza della rata o, per i piani anticipati, dell'inizio del piano.
 - **CA2** Il totale complessivo da incassare è sempre visibile in cima, con il dettaglio già svolte / future.
 - **CA3** Da ogni riga si può registrare il pagamento o aprire WhatsApp.
 

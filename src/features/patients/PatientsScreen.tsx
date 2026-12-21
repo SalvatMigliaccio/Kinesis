@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { FlatList, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { archivePatient, deletePatient, unarchivePatient } from '../../application/patients';
-import { patientAccount } from '../../application/payments';
+import { openBalances, patientAccount } from '../../application/payments';
 import { patientPlans } from '../../application/plans';
 import { appContext, runCommand } from '../../application/runtime';
 import { listPatientAppointments } from '../../data/repositories/appointments';
@@ -19,7 +19,6 @@ import {
   type PatientFilter,
   type PatientRow,
 } from '../../data/repositories/patients';
-import { openBalanceByPatient } from '../../data/repositories/payments';
 import { formatEuro } from '../../domain/money';
 import { displayName, formatPhone, initials } from '../../domain/patients';
 import {
@@ -78,7 +77,11 @@ function PatientList({ selectedId }: { selectedId: string | null }) {
   }
   const { wide } = useLayout();
   const [filter, setFilter] = useState<PatientFilter | 'open'>('active');
-  const open = useDbQuery(['payment', 'appointment'], (db) => openBalanceByPatient(db), []);
+  const open = useDbQuery(
+    ['payment', 'appointment', 'treatment_plan', 'patient'],
+    () => openBalances(appContext()),
+    [],
+  );
   const listed = useDbQuery(
     ['patient'],
     (db) => listPatients(db, { filter: filter === 'open' ? 'all' : filter, query, limit: 500 }),
@@ -175,7 +178,7 @@ function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () =
     [patient.id],
   );
   const { balance } = useDbQuery(
-    ['payment', 'appointment', 'treatment_type'],
+    ['payment', 'appointment', 'treatment_type', 'treatment_plan'],
     () => patientAccount(appContext(), patient.id),
     [patient.id],
   );

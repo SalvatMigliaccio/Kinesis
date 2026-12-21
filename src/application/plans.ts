@@ -20,6 +20,7 @@ import {
   insertPayment,
   lastPaymentMethod,
   setAllocationAmount,
+  updatePaymentRow,
 } from '../data/repositories/payments';
 import {
   activePlanLinesOfPatient,
@@ -27,6 +28,8 @@ import {
   getPlan,
   insertInstallments,
   cancelInstallmentsAfter,
+  deleteInstallments,
+  deletePlanLineRow,
   futureScheduledPlanItems,
   futureUnpaidItemsOfLine,
   insertPlanChange,
@@ -54,6 +57,8 @@ import {
   nextInstallmentToPay,
   parseCadence,
   proposeInstallments,
+  validateInstallments,
+  type InstallmentsError,
   type InstallmentStatus,
 } from '../domain/installments';
 import { sum } from '../domain/money';
@@ -67,6 +72,8 @@ import {
   type GeneratedSession,
   type PlanError,
   type PlanInput,
+  type PlanLineInput,
+  type PlanPaymentMode,
   type PlanProgress,
   type WeeklySlot,
 } from '../domain/plans';
@@ -75,6 +82,30 @@ import type { AppContext } from './context';
 
 export type PlanSaveResult =
   { ok: true; id: string } | { ok: false; errors: (PlanError | 'patient_not_found')[] };
+
+/** Riscrive le rate del percorso, numerate in ordine di scadenza. */
+function writeInstallments(
+  ctx: AppContext,
+  planId: string,
+  list: readonly { dueOn: LocalDate; amountCents: number }[],
+): void {
+  const now = ctx.now().toISOString();
+  deleteInstallments(ctx.db, planId);
+  insertInstallments(
+    ctx.db,
+    [...list]
+      .sort((a, b) => (a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : 0))
+      .map((i, k) => ({
+        id: ctx.newId(),
+        planId,
+        number: k + 1,
+        dueOn: i.dueOn,
+        amountCents: i.amountCents,
+        createdAt: now,
+        updatedAt: now,
+      })),
+  );
+}
 
 /** Nuovo percorso con righe e, per la modalità a rate, le scadenze (RF-PIA-01, RF-PIA-07). */
 export function createPlan(ctx: AppContext, patientId: string, input: PlanInput): PlanSaveResult {
@@ -92,6 +123,8 @@ export function createPlan(ctx: AppContext, patientId: string, input: PlanInput)
       weeklyFrequency: input.weeklyFrequency,
       paymentMode: input.paymentMode,
       installmentCount: input.paymentMode === 'installments' ? input.installments!.length : null,
+      installmentCadence:
+        input.paymentMode === 'installments' ? (input.installmentCadence ?? 'monthly') : null,
       notes: input.notes?.trim() || null,
       createdAt: now,
       updatedAt: now,
@@ -111,21 +144,23 @@ export function createPlan(ctx: AppContext, patientId: string, input: PlanInput)
       })),
     );
     if (input.paymentMode === 'installments')
-      insertInstallments(
-        tx,
-        input.installments!.map((i, k) => ({
-          id: ctx.newId(),
-          planId: id,
-          number: k + 1,
-          dueOn: i.dueOn,
-          amountCents: i.amountCents,
-          createdAt: now,
-          updatedAt: now,
-        })),
-      );
+      writeInstallments({ ...ctx, db: tx as unknown as AppContext['db'] }, id, input.installments!);
     updatePatientRow(tx, patientId, { lastUsedAt: now });
   });
   return { ok: true, id };
+}
+
+/** Divide le ripartizioni dei pagamenti del percorso tra le sue voci e quelle di altre sedute. */
+function splitAllocations<T extends { paymentId: string; itemId: string; amountCents: number }>(
+  allocations: readonly T[],
+  items: readonly { itemId: string }[],
+): { own: T[]; elsewhere: Map<string, number> } {
+  const ids = new Set(items.map((i) => i.itemId));
+  const elsewhere = new Map<string, number>();
+  for (const a of allocations)
+    if (!ids.has(a.itemId))
+      elsewhere.set(a.paymentId, (elsewhere.get(a.paymentId) ?? 0) + a.amountCents);
+  return { own: allocations.filter((a) => ids.has(a.itemId)), elsewhere };
 }
 
 /**
@@ -138,9 +173,11 @@ export function reconcilePlan(ctx: AppContext, planId: string): void {
   // Un percorso concluso o interrotto non ridistribuisce più: il disponibile è credito.
   if (getPlan(ctx.db, planId)?.status !== 'active') return;
   const payments = planPayments(ctx.db, planId);
-  const current = planPaymentAllocations(ctx.db, planId);
-  if (payments.length === 0 && current.length === 0) return;
+  const allocations = planPaymentAllocations(ctx.db, planId);
+  if (payments.length === 0 && allocations.length === 0) return;
   const items = planItems(ctx.db, planId);
+  // Quote usate altrove come credito, quando il percorso era chiuso: restano dove sono.
+  const { own: current, elsewhere } = splitAllocations(allocations, items);
   const others = coveredByOthers(
     ctx.db,
     planId,
@@ -156,7 +193,7 @@ export function reconcilePlan(ctx: AppContext, planId: string): void {
     payments.map((p) => ({
       id: p.id,
       paidOn: p.paidOn,
-      amountCents: p.amountCents,
+      amountCents: p.amountCents - (elsewhere.get(p.id) ?? 0),
       createdAt: p.createdAt,
     })),
   );
@@ -268,13 +305,22 @@ export interface PlanDetail {
   lines: PlanLineView[];
   progress: PlanProgress;
   totalCents: number;
-  /** Pagato sulle sedute del percorso (a seduta) o sul percorso (anticipato e rate). */
+  /** Versato sul percorso più quanto pagato direttamente sulle sue sedute. */
   paidCents: number;
   /** Pagamenti del percorso non ancora usati da sedute (RF-PAG-05 CA1). */
   availableCents: number;
   installments: InstallmentStatus[];
   installmentsOpen: { overdue: number; future: number };
   nextInstallment: InstallmentStatus | null;
+  /**
+   * Quanto resta da versare, per scadenza: le rate non coperte o, per l'anticipato, tutto il
+   * residuo alla data di inizio (docs/04 §4). Vuoto per i percorsi a seduta.
+   */
+  dues: { dueOn: LocalDate; openCents: number; overdue: boolean }[];
+  /** Totale del percorso meno somma delle rate: se diverso da 0 si propone il ricalcolo (CA4). */
+  installmentsGapCents: number;
+  /** La modalità si cambia solo senza incassi (RF-PIA-05 CA4). */
+  canChangeMode: boolean;
   payments: ReturnType<typeof planPayments>;
   savedSlots: WeeklySlot[];
 }
@@ -287,18 +333,17 @@ export function planDetail(ctx: AppContext, planId: string): PlanDetail | undefi
   const payments = planPayments(ctx.db, planId);
   const allocations = planPaymentAllocations(ctx.db, planId);
   const totalCents = planTotal(lines);
-  const paidOnPlan = sum(payments.map((p) => p.amountCents));
-  // A seduta: conta quanto è stato ripartito sulle sue voci da qualsiasi pagamento.
-  const coveredByAll =
-    plan.paymentMode === 'per_session'
-      ? sum([
-          ...coveredByOthers(
-            ctx.db,
-            planId,
-            items.map((i) => i.itemId),
-          ).values(),
-        ]) + paidOnPlan
-      : paidOnPlan;
+  const { elsewhere } = splitAllocations(allocations, items);
+  const paidCents =
+    sum(payments.map((p) => p.amountCents)) -
+    sum([...elsewhere.values()]) +
+    sum([
+      ...coveredByOthers(
+        ctx.db,
+        planId,
+        items.map((i) => i.itemId),
+      ).values(),
+    ]);
   const today = instantToLocalDate(ctx.now());
   const installments = installmentStatuses(
     planInstallments(ctx.db, planId).map((i) => ({
@@ -306,7 +351,7 @@ export function planDetail(ctx: AppContext, planId: string): PlanDetail | undefi
       dueOn: i.dueOn,
       amountCents: i.amountCents,
     })),
-    paidOnPlan,
+    paidCents,
     today,
   );
   let savedSlots: WeeklySlot[] = [];
@@ -320,7 +365,7 @@ export function planDetail(ctx: AppContext, planId: string): PlanDetail | undefi
     lines,
     progress: planProgress(lines, items),
     totalCents,
-    paidCents: coveredByAll,
+    paidCents,
     availableCents: availableOnPlan(
       payments.map((p) => ({
         id: p.id,
@@ -333,6 +378,25 @@ export function planDetail(ctx: AppContext, planId: string): PlanDetail | undefi
     installments,
     installmentsOpen: installmentBalance(installments),
     nextInstallment: nextInstallmentToPay(installments),
+    dues:
+      plan.paymentMode === 'upfront'
+        ? [
+            {
+              dueOn: plan.startOn,
+              openCents: Math.max(0, totalCents - paidCents),
+              overdue: plan.startOn < today,
+            },
+          ]
+        : installments.map((i) => ({
+            dueOn: i.dueOn,
+            openCents: i.amountCents - i.coveredCents,
+            overdue: i.state === 'overdue',
+          })),
+    installmentsGapCents:
+      plan.status === 'active' && plan.paymentMode === 'installments'
+        ? totalCents - sum(installments.map((i) => i.amountCents))
+        : 0,
+    canChangeMode: plan.status === 'active' && payments.length === 0 && paidCents === 0,
     payments,
     savedSlots,
   };
@@ -383,6 +447,48 @@ export function recordPlanPayment(
   return { ok: true, id };
 }
 
+export type PlanPaymentUpdateResult =
+  | { ok: true; id: string }
+  | { ok: false; errors: ('amount_invalid' | 'date_invalid' | 'below_used' | 'not_found')[] };
+
+/**
+ * Corregge un incasso registrato sul percorso (RF-PAG-06): le coperture si ricalcolano da sole.
+ * L'importo non può scendere sotto le quote che non si possono spostare: quelle usate come credito
+ * su altre sedute e, a percorso chiuso, quelle già sulle sue sedute.
+ */
+export function updatePlanPayment(
+  ctx: AppContext,
+  paymentId: string,
+  input: { amountCents: number; paidOn: LocalDate; method: PaymentMethod; notes?: string | null },
+): PlanPaymentUpdateResult {
+  const row = getPayment(ctx.db, paymentId);
+  const plan = row?.planId ? getPlan(ctx.db, row.planId) : undefined;
+  if (!row || !plan) return { ok: false, errors: ['not_found'] };
+  const errors: ('amount_invalid' | 'date_invalid' | 'below_used')[] = [];
+  if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) errors.push('amount_invalid');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.paidOn)) errors.push('date_invalid');
+  const mine = planPaymentAllocations(ctx.db, plan.id).filter((a) => a.paymentId === paymentId);
+  const { elsewhere } = splitAllocations(mine, planItems(ctx.db, plan.id));
+  const fixed =
+    plan.status === 'active'
+      ? (elsewhere.get(paymentId) ?? 0)
+      : sum(mine.map((a) => a.amountCents));
+  if (errors.length === 0 && input.amountCents < fixed) errors.push('below_used');
+  if (errors.length) return { ok: false, errors };
+  ctx.db.transaction((tx) => {
+    const c = { ...ctx, db: tx as unknown as AppContext['db'] };
+    updatePaymentRow(tx, paymentId, {
+      amountCents: input.amountCents,
+      paidOn: input.paidOn,
+      method: input.method,
+      ...(input.notes === undefined ? {} : { notes: input.notes?.trim() || null }),
+      updatedAt: ctx.now().toISOString(),
+    });
+    reconcilePlan(c, plan.id);
+  });
+  return { ok: true, id: paymentId };
+}
+
 export function deletePlanPayment(ctx: AppContext, paymentId: string): boolean {
   const row = getPayment(ctx.db, paymentId);
   if (!row?.planId) return false;
@@ -400,7 +506,8 @@ export interface ItemPlanInfo {
   title: string;
   number: number;
   of: number;
-  mode: PlanRow['paymentMode'];
+  /** Percorso in corso anticipato o a rate: la seduta non si paga da sola (RF-PIA-06 CA1). */
+  paidOnPlan: boolean;
 }
 
 /** "Seduta 4 di 10" e modalità di pagamento per le voci di un appuntamento (RF-PIA-04 CA1). */
@@ -429,7 +536,7 @@ export function itemsPlanInfo(
         title: plan.title,
         number: numbers.get(item.id) ?? 0,
         of: lines.find((l) => l.id === item.planLineId)?.sessionsCount ?? 0,
-        mode: plan.paymentMode,
+        paidOnPlan: plan.status === 'active' && plan.paymentMode !== 'per_session',
       });
   }
   return out;
@@ -492,8 +599,8 @@ export function addSessionsToLine(ctx: AppContext, lineId: string, count: number
 
 /**
  * "Nuovo ciclo": un nuovo percorso con le stesse prestazioni, sedute, prezzi concordati e
- * modalità di pagamento, dalla data indicata. Per le rate si propongono lo stesso numero di rate,
- * mensili dalla data di inizio. Il percorso precedente resta com'è, con il suo storico.
+ * modalità di pagamento, dalla data indicata. Per le rate si propongono lo stesso numero e la stessa
+ * cadenza, dalla data di inizio. Il percorso precedente resta com'è, con il suo storico.
  */
 export function renewPlan(ctx: AppContext, planId: string, startOn: LocalDate): PlanSaveResult {
   const plan = getPlan(ctx.db, planId);
@@ -504,6 +611,7 @@ export function renewPlan(ctx: AppContext, planId: string, startOn: LocalDate): 
     startOn,
     weeklyFrequency: plan.weeklyFrequency,
     paymentMode: plan.paymentMode,
+    installmentCadence: plan.installmentCadence,
     notes: plan.notes,
     lines: lines.map((l) => ({
       treatmentTypeId: l.treatmentTypeId,
@@ -665,6 +773,146 @@ export function updatePlanLine(
     reconcilePlan(c, owner.planId);
   });
   return { ok: true, repricedSessions };
+}
+
+export type PlanEditResult =
+  { ok: true } | { ok: false; reason: 'not_found' | 'not_active' | 'invalid' | 'duplicate' };
+
+/** Aggiunge una prestazione a un percorso in corso, in coda alle altre (RF-PIA-05 CA2). */
+export function addPlanLine(ctx: AppContext, planId: string, line: PlanLineInput): PlanEditResult {
+  const plan = getPlan(ctx.db, planId);
+  if (!plan) return { ok: false, reason: 'not_found' };
+  if (plan.status !== 'active') return { ok: false, reason: 'not_active' };
+  const lines = planLines(ctx.db, planId);
+  if (lines.some((l) => l.treatmentTypeId === line.treatmentTypeId))
+    return { ok: false, reason: 'duplicate' };
+  const errors = validatePlan({
+    title: plan.title,
+    startOn: plan.startOn,
+    weeklyFrequency: plan.weeklyFrequency,
+    paymentMode: 'per_session',
+    lines: [line],
+  });
+  if (errors.length) return { ok: false, reason: 'invalid' };
+  const now = ctx.now().toISOString();
+  const id = ctx.newId();
+  ctx.db.transaction((tx) => {
+    insertPlanLines(tx, [
+      {
+        id,
+        planId,
+        treatmentTypeId: line.treatmentTypeId,
+        sessionsCount: line.sessionsCount,
+        agreedPriceCents: line.agreedPriceCents,
+        durationMin: line.durationMin,
+        position: Math.max(-1, ...lines.map((l) => l.position)) + 1,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+    insertPlanChange(tx, {
+      id: ctx.newId(),
+      planId,
+      planLineId: id,
+      field: 'line_added',
+      newValue: planLines(tx, planId).find((l) => l.id === id)!.treatmentName,
+      changedAt: now,
+    });
+  });
+  return { ok: true };
+}
+
+/** Toglie una prestazione senza sedute associate; l'ultima rimasta non si toglie (CA2). */
+export function removePlanLine(
+  ctx: AppContext,
+  lineId: string,
+): { ok: true } | { ok: false; reason: 'not_found' | 'not_active' | 'in_use' | 'last_line' } {
+  const owner = planLineOwner(ctx.db, lineId);
+  if (!owner) return { ok: false, reason: 'not_found' };
+  if (owner.status !== 'active') return { ok: false, reason: 'not_active' };
+  if ((usedByLine(ctx.db, [lineId]).get(lineId) ?? 0) > 0) return { ok: false, reason: 'in_use' };
+  const lines = planLines(ctx.db, owner.planId);
+  if (lines.length <= 1) return { ok: false, reason: 'last_line' };
+  const now = ctx.now().toISOString();
+  ctx.db.transaction((tx) => {
+    deletePlanLineRow(tx, lineId);
+    insertPlanChange(tx, {
+      id: ctx.newId(),
+      planId: owner.planId,
+      field: 'line_removed',
+      oldValue: lines.find((l) => l.id === lineId)!.treatmentName,
+      changedAt: now,
+    });
+  });
+  return { ok: true };
+}
+
+/**
+ * Cambia la modalità di pagamento (RF-PIA-05 CA4): solo se sul percorso e sulle sue sedute non c'è
+ * ancora nessun incasso.
+ */
+export function changePaymentMode(
+  ctx: AppContext,
+  planId: string,
+  mode: PlanPaymentMode,
+  installments: readonly { dueOn: LocalDate; amountCents: number }[] = [],
+  cadence = 'monthly',
+):
+  | { ok: true }
+  | { ok: false; reason: 'not_found' | 'not_active' | 'has_payments' | InstallmentsError } {
+  const d = planDetail(ctx, planId);
+  if (!d) return { ok: false, reason: 'not_found' };
+  if (d.plan.status !== 'active') return { ok: false, reason: 'not_active' };
+  if (!d.canChangeMode) return { ok: false, reason: 'has_payments' };
+  if (mode === 'installments') {
+    const error = validateInstallments(installments, d.totalCents);
+    if (error) return { ok: false, reason: error };
+  }
+  const now = ctx.now().toISOString();
+  ctx.db.transaction((tx) => {
+    writeInstallments(
+      { ...ctx, db: tx as unknown as AppContext['db'] },
+      planId,
+      mode === 'installments' ? installments : [],
+    );
+    updatePlanRow(tx, planId, {
+      paymentMode: mode,
+      installmentCount: mode === 'installments' ? installments.length : null,
+      installmentCadence: mode === 'installments' ? cadence : null,
+      updatedAt: now,
+    });
+    if (mode !== d.plan.paymentMode)
+      insertPlanChange(tx, {
+        id: ctx.newId(),
+        planId,
+        field: 'payment_mode',
+        oldValue: d.plan.paymentMode,
+        newValue: mode,
+        changedAt: now,
+      });
+  });
+  return { ok: true };
+}
+
+/** Salva importi e scadenze delle rate modificati a mano o ricalcolati (RF-PIA-07 CA1, CA4). */
+export function setInstallments(
+  ctx: AppContext,
+  planId: string,
+  list: readonly { dueOn: LocalDate; amountCents: number }[],
+): { ok: true } | { ok: false; reason: 'not_found' | 'not_active' | InstallmentsError } {
+  const plan = getPlan(ctx.db, planId);
+  if (!plan || plan.paymentMode !== 'installments') return { ok: false, reason: 'not_found' };
+  if (plan.status !== 'active') return { ok: false, reason: 'not_active' };
+  const error = validateInstallments(list, planTotal(planLines(ctx.db, planId)), 1);
+  if (error) return { ok: false, reason: error };
+  ctx.db.transaction((tx) => {
+    writeInstallments({ ...ctx, db: tx as unknown as AppContext['db'] }, planId, list);
+    updatePlanRow(tx, planId, {
+      installmentCount: Math.max(2, list.length),
+      updatedAt: ctx.now().toISOString(),
+    });
+  });
+  return { ok: true };
 }
 
 export function planChanges(ctx: AppContext, planId: string) {

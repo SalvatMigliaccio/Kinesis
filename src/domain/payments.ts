@@ -171,12 +171,16 @@ export interface PatientBalance {
 export function patientBalance(
   items: readonly (OpenItem & { future: boolean })[],
   payments: readonly { amountCents: Cents; allocatedCents: Cents }[],
+  /** Percorsi in corso anticipati o a rate: quanto manca, e quanto di questo è scaduto. */
+  plans: readonly { openCents: Cents; overdueCents: Cents }[] = [],
 ): PatientBalance {
   const open = items.map((i) => ({ r: residual(i), future: i.future }));
   return {
     paidCents: sum(payments.map((p) => p.amountCents)),
-    toCollectCents: sum(open.map((o) => o.r)),
-    toCollectFutureCents: sum(open.filter((o) => o.future).map((o) => o.r)),
+    toCollectCents: sum(open.map((o) => o.r)) + sum(plans.map((x) => x.openCents)),
+    toCollectFutureCents:
+      sum(open.filter((o) => o.future).map((o) => o.r)) +
+      sum(plans.map((x) => Math.max(0, x.openCents - x.overdueCents))),
     creditCents: sum(payments.map((p) => Math.max(0, p.amountCents - p.allocatedCents))),
   };
 }

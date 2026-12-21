@@ -11,12 +11,22 @@ import { makeIdGenerator } from '../../src/application/context';
 import { createPatient } from '../../src/application/patients';
 import {
   appointmentBalance,
+  deletePayment,
   markAppointmentPaid,
+  openBalances,
   patientAccount,
   patientCredit,
+  toCollectList,
+  updatePayment,
+  applyCreditToAppointment,
 } from '../../src/application/payments';
 import {
   activeLinesForPatient,
+  addPlanLine,
+  changePaymentMode,
+  removePlanLine,
+  setInstallments,
+  updatePlanPayment,
   addSessionsToLine,
   closePlan,
   createPlan,
@@ -34,7 +44,9 @@ import {
 } from '../../src/application/plans';
 import { createTreatment } from '../../src/application/treatments';
 import { listPatientAppointments } from '../../src/data/repositories/appointments';
+import { recalcInstallments } from '../../src/domain/installments';
 import type { PlanInput } from '../../src/domain/plans';
+import { localToInstant } from '../../src/domain/time';
 import { createTestDatabase } from '../support/nodeSqlite';
 
 function setup() {
@@ -157,7 +169,13 @@ describe('percorsi', () => {
     expect(appointmentBalance(ctx, tecar2!.id).residualCents).toBe(4000);
     // Le sedute di un percorso anticipato non si pagano dalla seduta.
     expect(markAppointmentPaid(ctx, tecar2!.id)).toEqual({ ok: false, reason: 'nothing_to_pay' });
-    expect(patientAccount(ctx, patientId).balance.toCollectCents).toBe(0);
+    // Da incassare: quanto manca al totale del percorso (180 − 100 €), non seduta per seduta.
+    expect(patientAccount(ctx, patientId).balance).toMatchObject({
+      paidCents: 10000,
+      toCollectCents: 8000,
+      creditCents: 0,
+    });
+    expect(openBalances(ctx).get(patientId)).toBe(8000);
 
     // Spostare la prima tecar dopo la seconda: la copertura segue l'ordine di data.
     moveAppointment(ctx, tecar1!.id, '2027-01-25T08:00:00Z', '2027-01-25T08:30:00Z');
@@ -371,5 +389,195 @@ describe('chiusura dei percorsi', () => {
         .map((c) => c.field)
         .sort(),
     ).toEqual(['agreed_price_cents', 'sessions_count']);
+  });
+});
+
+describe('modifiche ai percorsi', () => {
+  const RATE = [
+    { dueOn: '2027-01-01', amountCents: 9000 },
+    { dueOn: '2027-02-01', amountCents: 9000 },
+  ];
+  const massaggio = (ctx: AppContext) => {
+    const r = createTreatment(ctx, {
+      name: 'Massoterapia',
+      kind: 'session',
+      priceCents: 3000,
+      durationMin: 30,
+      color: 'blue-700',
+    });
+    if (!r.ok) throw new Error('setup');
+    return { treatmentTypeId: r.id, sessionsCount: 2, agreedPriceCents: 3000, durationMin: 30 };
+  };
+
+  it('aggiunge una prestazione e propone di ricalcolare le rate', () => {
+    const { ctx, plan } = setup();
+    const id = plan('installments', { installments: RATE });
+    const line = massaggio(ctx);
+    expect(addPlanLine(ctx, id, { ...line, sessionsCount: 0 })).toEqual({
+      ok: false,
+      reason: 'invalid',
+    });
+    expect(addPlanLine(ctx, id, line)).toEqual({ ok: true });
+    expect(addPlanLine(ctx, id, line)).toEqual({ ok: false, reason: 'duplicate' });
+    recordPlanPayment(ctx, id, { amountCents: 9000, paidOn: '2027-01-08' });
+    const d = planDetail(ctx, id)!;
+    expect(d.lines.map((l) => l.treatmentName).at(-1)).toBe('Massoterapia');
+    expect([d.totalCents, d.installmentsGapCents]).toEqual([24000, 6000]);
+    expect(setInstallments(ctx, id, RATE)).toEqual({ ok: false, reason: 'installments_total' });
+    expect(setInstallments(ctx, id, recalcInstallments(d.installments, d.totalCents))).toEqual({
+      ok: true,
+    });
+    const after = planDetail(ctx, id)!;
+    expect(after.installments.map((i) => [i.amountCents, i.state])).toEqual([
+      [9000, 'paid'],
+      [15000, 'due'],
+    ]);
+    expect(after.installmentsGapCents).toBe(0);
+    expect(planChanges(ctx, id)[0]).toMatchObject({
+      field: 'line_added',
+      newValue: 'Massoterapia',
+    });
+  });
+
+  it('toglie solo le prestazioni senza sedute, mai l’ultima', () => {
+    const { ctx, plan, generate } = setup();
+    const id = plan('per_session');
+    generate(id, 1); // solo la valutazione
+    const [valut, tecar] = planDetail(ctx, id)!.lines;
+    expect(removePlanLine(ctx, valut!.id)).toEqual({ ok: false, reason: 'in_use' });
+    expect(removePlanLine(ctx, tecar!.id)).toEqual({ ok: true });
+    expect(planDetail(ctx, id)!.lines).toHaveLength(1);
+    expect(planChanges(ctx, id)[0]).toMatchObject({
+      field: 'line_removed',
+      oldValue: 'Tecarterapia',
+    });
+    const altro = plan('per_session', {
+      lines: [{ ...massaggio(ctx) }],
+    });
+    expect(removePlanLine(ctx, planDetail(ctx, altro)!.lines[0]!.id)).toEqual({
+      ok: false,
+      reason: 'last_line',
+    });
+  });
+
+  it('cambia la modalità solo se non ci sono incassi', () => {
+    const { ctx, patientId, plan, generate } = setup();
+    const id = plan('per_session');
+    generate(id);
+    expect(changePaymentMode(ctx, id, 'installments', RATE.slice(0, 1))).toEqual({
+      ok: false,
+      reason: 'installments_count',
+    });
+    expect(changePaymentMode(ctx, id, 'installments', RATE, 'weeks:2')).toEqual({ ok: true });
+    expect(planDetail(ctx, id)!.installments).toHaveLength(2);
+    // "Nuovo ciclo" riprende la cadenza scelta.
+    const renewed = renewPlan(ctx, id, '2027-03-01');
+    if (!renewed.ok) throw new Error('renew');
+    expect(planDetail(ctx, renewed.id)!.installments.map((i) => i.dueOn)).toEqual([
+      '2027-03-01',
+      '2027-03-15',
+    ]);
+    expect(changePaymentMode(ctx, id, 'per_session')).toEqual({ ok: true });
+    expect(planDetail(ctx, id)!.installments).toEqual([]);
+    expect(planDetail(ctx, id)!.plan).toMatchObject({
+      installmentCount: null,
+      installmentCadence: null,
+    });
+    // Anche una sola seduta pagata blocca il cambio.
+    const first = listPatientAppointments(ctx.db, patientId).at(-1)!;
+    markAppointmentPaid(ctx, first.id);
+    expect(changePaymentMode(ctx, id, 'upfront')).toEqual({ ok: false, reason: 'has_payments' });
+  });
+
+  it('corregge o elimina un incasso del percorso e ricalcola le coperture', () => {
+    const { ctx, patientId, plan, generate } = setup();
+    const id = plan('upfront');
+    generate(id);
+    const r = recordPlanPayment(ctx, id, { amountCents: 18000, paidOn: '2027-01-08' });
+    if (!r.ok) throw new Error('pay');
+    const open = () =>
+      listPatientAppointments(ctx.db, patientId)
+        .sort((a, b) => (a.startAt < b.startAt ? -1 : 1))
+        .map((a) => appointmentBalance(ctx, a.id).residualCents);
+    expect(open()).toEqual([0, 0, 0, 0]);
+    expect(
+      updatePlanPayment(ctx, r.id, { amountCents: 8000, paidOn: '2027-01-07', method: 'card' }),
+    ).toEqual({ ok: true, id: r.id });
+    expect(open()).toEqual([0, 2000, 4000, 4000]);
+    expect(planDetail(ctx, id)!.payments[0]).toMatchObject({
+      method: 'card',
+      paidOn: '2027-01-07',
+    });
+    // Il modulo dei pagamenti a seduta non tocca gli incassi dei percorsi.
+    expect(
+      updatePayment(ctx, r.id, {
+        amountCents: 1000,
+        paidOn: '2027-01-07',
+        method: 'cash',
+        allocations: [],
+      }),
+    ).toEqual({ ok: false, errors: ['not_found'] });
+    // Con due incassi, eliminarne uno sposta l'altro sulle prime sedute.
+    recordPlanPayment(ctx, id, { amountCents: 6000, paidOn: '2027-01-08' });
+    deletePayment(ctx, r.id);
+    expect(open()).toEqual([0, 4000, 4000, 4000]);
+  });
+
+  it('a percorso chiuso le sedute svolte e non pagate restano da incassare', () => {
+    const { ctx, patientId, plan, generate } = setup();
+    const id = plan('upfront');
+    generate(id);
+    const first = listPatientAppointments(ctx.db, patientId).at(-1)!;
+    setAppointmentStatus(ctx, first.id, 'done');
+    recordPlanPayment(ctx, id, { amountCents: 1000, paidOn: '2027-01-08' });
+    closePlan(ctx, id, 'interrupted');
+    expect(patientAccount(ctx, patientId).balance.toCollectCents).toBe(5000);
+    expect(toCollectList(ctx).totalCents).toBe(5000);
+    expect(itemsPlanInfo(ctx, first.items).get(first.items[0]!.id)!.paidOnPlan).toBe(false);
+    expect(markAppointmentPaid(ctx, first.id)).toMatchObject({ ok: true, amountCents: 5000 });
+    // Riaprendo, quanto pagato sulla seduta conta nel percorso.
+    reopenPlan(ctx, id);
+    expect(planDetail(ctx, id)!.paidCents).toBe(6000);
+    expect(patientAccount(ctx, patientId).balance.toCollectCents).toBe(12000);
+  });
+
+  it('il credito di un percorso chiuso, usato altrove, resta dov’è anche riaprendo', () => {
+    const { ctx, patientId, plan, generate } = setup();
+    const id = plan('upfront');
+    generate(id, 1); // valutazione da 60 €
+    const r = recordPlanPayment(ctx, id, { amountCents: 10000, paidOn: '2027-01-08' });
+    if (!r.ok) throw new Error('pay');
+    closePlan(ctx, id, 'completed');
+    expect(patientAccount(ctx, patientId).balance.creditCents).toBe(4000);
+    const extra = createAppointment(ctx, {
+      patientId,
+      startAt: '2027-02-01T08:00:00Z',
+      durationMin: 30,
+      items: [{ treatmentTypeId: massaggio(ctx).treatmentTypeId, dueCents: 3000 }],
+    });
+    if (!extra.ok) throw new Error('extra');
+    applyCreditToAppointment(ctx, extra.id);
+    expect(appointmentBalance(ctx, extra.id).residualCents).toBe(0);
+    reopenPlan(ctx, id);
+    expect(appointmentBalance(ctx, extra.id).residualCents).toBe(0);
+    expect(planDetail(ctx, id)).toMatchObject({ paidCents: 7000, availableCents: 1000 });
+    // L'importo non può scendere sotto la quota usata come credito.
+    expect(
+      updatePlanPayment(ctx, r.id, { amountCents: 2000, paidOn: '2027-01-08', method: 'cash' }),
+    ).toEqual({ ok: false, errors: ['below_used'] });
+  });
+
+  it('nel periodo contano le rate in scadenza e gli anticipi dei percorsi iniziati', () => {
+    const { ctx, plan } = setup();
+    plan('installments', { installments: RATE });
+    plan('upfront', { startOn: '2027-02-10' });
+    const month = (from: string, to: string) =>
+      toCollectList(ctx, { startAt: localToInstant(from), endAt: localToInstant(to) }).totalCents;
+    expect(month('2027-01-01', '2027-02-01')).toBe(9000);
+    expect(month('2027-02-01', '2027-03-01')).toBe(9000 + 18000);
+    // Un anticipo non versato è scaduto dal giorno dopo l'inizio del percorso ("adesso" è l'8).
+    const before = toCollectList(ctx).pastCents;
+    plan('upfront', { startOn: '2027-01-07' });
+    expect(toCollectList(ctx).pastCents - before).toBe(18000);
   });
 });

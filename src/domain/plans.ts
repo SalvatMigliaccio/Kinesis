@@ -2,6 +2,7 @@
  * Percorsi (piani di trattamento): totali, avanzamento e generazione delle sedute
  * (RF-PIA-01…05, docs/04-modello-dati.md §5.5). Funzioni pure.
  */
+import { validateInstallments } from './installments';
 import { sum, type Cents } from './money';
 import { addDays, isoWeekday, localToInstant, type LocalDate, type LocalTime } from './time';
 
@@ -194,6 +195,8 @@ export interface PlanInput {
   lines: PlanLineInput[];
   /** Solo per la modalità a rate: numero, cadenza e scadenze (somma = totale). */
   installments?: { dueOn: LocalDate; amountCents: Cents }[];
+  /** Cadenza scelta (`monthly` o `weeks:N`), riusata da "Nuovo ciclo". */
+  installmentCadence?: string | null;
 }
 
 export type PlanError =
@@ -242,23 +245,11 @@ export function validatePlan(input: PlanInput): PlanError[] {
   )
     errors.push('duration_invalid');
   if (input.paymentMode === 'installments') {
-    const list = input.installments ?? [];
-    if (list.length < 2) errors.push('installments_count');
-    else if (
-      list.some(
-        (i) =>
-          !Number.isInteger(i.amountCents) ||
-          i.amountCents <= 0 ||
-          !/^\d{4}-\d{2}-\d{2}$/.test(i.dueOn),
-      )
-    )
-      errors.push('installments_invalid');
-    else {
-      const total = sum(
-        input.lines.map((l) => (l.sessionsCount > 0 ? l.sessionsCount * l.agreedPriceCents : 0)),
-      );
-      if (sum(list.map((i) => i.amountCents)) !== total) errors.push('installments_total');
-    }
+    const total = sum(
+      input.lines.map((l) => (l.sessionsCount > 0 ? l.sessionsCount * l.agreedPriceCents : 0)),
+    );
+    const error = validateInstallments(input.installments ?? [], total);
+    if (error) errors.push(error);
   }
   return errors;
 }

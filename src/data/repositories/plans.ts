@@ -80,6 +80,11 @@ export function insertInstallments(
   if (rows.length) db.insert(planInstallment).values(rows).run();
 }
 
+/** Toglie tutte le rate, anche quelle annullate: i numeri sono unici per percorso. */
+export function deleteInstallments(db: DbOrTx, planId: string): void {
+  db.delete(planInstallment).where(eq(planInstallment.planId, planId)).run();
+}
+
 export function planInstallments(db: DbOrTx, planId: string): InstallmentRow[] {
   return db
     .select()
@@ -192,6 +197,10 @@ export function planLineOwner(db: DbOrTx, lineId: string) {
 
 export function updatePlanLineRow(db: DbOrTx, id: string, values: Partial<NewPlanLineRow>): void {
   db.update(planLine).set(values).where(eq(planLine.id, id)).run();
+}
+
+export function deletePlanLineRow(db: DbOrTx, id: string): void {
+  db.delete(planLine).where(eq(planLine.id, id)).run();
 }
 
 export function insertPlanChange(db: DbOrTx, row: typeof planChange.$inferInsert): void {

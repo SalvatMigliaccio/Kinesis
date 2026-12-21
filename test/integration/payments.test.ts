@@ -11,6 +11,7 @@ import { createPatient } from '../../src/application/patients';
 import {
   appointmentBalance,
   deletePayment,
+  openBalances,
   markAppointmentPaid,
   openItemsForPayment,
   patientAccount,
@@ -21,7 +22,7 @@ import {
   applyCreditToAppointment,
 } from '../../src/application/payments';
 import { createTreatment } from '../../src/application/treatments';
-import { incomeBetween, openBalanceByPatient } from '../../src/data/repositories/payments';
+import { incomeBetween } from '../../src/data/repositories/payments';
 import { createTestDatabase } from '../support/nodeSqlite';
 
 function setup() {
@@ -131,7 +132,7 @@ describe('pagamenti come registro degli incassi', () => {
     expect(appointmentBalance(ctx, future).residualCents).toBe(2500);
     expect(patientCredit(ctx, patientId)).toBe(0);
     expect(incomeBetween(ctx.db, '2026-12-01', '2026-12-31')).toBe(12000);
-    expect(openBalanceByPatient(ctx.db).get(patientId)).toBe(2500);
+    expect(openBalances(ctx).get(patientId)).toBe(2500);
   });
 
   it('rifiuta ripartizioni oltre importo o residuo', () => {

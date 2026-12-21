@@ -8,6 +8,7 @@ import { router } from 'expo-router';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
+import { toCollectList } from '../../application/payments';
 import { itemsPlanInfo } from '../../application/plans';
 import { upcomingReminders } from '../../application/reminders';
 import { appContext } from '../../application/runtime';
@@ -16,7 +17,7 @@ import {
   nextAppointment,
   type AppointmentView,
 } from '../../data/repositories/appointments';
-import { incomeBetween, toCollectBetween } from '../../data/repositories/payments';
+import { incomeBetween } from '../../data/repositories/payments';
 import { appointmentTotal, durationMinutes, needsUpdate } from '../../domain/appointments';
 import { formatEuro } from '../../domain/money';
 import { displayName } from '../../domain/patients';
@@ -352,21 +353,21 @@ export function HomeScreen() {
     [todayLocal],
   );
   const bounds = monthBounds(todayLocal);
-  // Incassi del mese per data di incasso (criterio di cassa) e residui delle sedute del mese
+  // Incassi del mese per data di incasso (criterio di cassa) e quanto resta da incassare:
+  // sedute del mese, rate in scadenza e anticipi dei percorsi iniziati nel mese
   // (RF-HOM-01 CA4). Solo registrazioni: nessun movimento di denaro passa dall'app (C-11).
   const month = useDbQuery(
-    ['payment', 'appointment'],
+    ['payment', 'appointment', 'treatment_plan', 'patient'],
     (db) => {
       const income = incomeBetween(db, bounds.first, bounds.last);
       const previous = incomeBetween(db, bounds.prevFirst, bounds.prevLast);
       return {
         income,
         change: percentChange(income, previous),
-        toCollect: toCollectBetween(
-          db,
-          localToInstant(bounds.first),
-          localToInstant(bounds.nextFirst),
-        ),
+        toCollect: toCollectList(appContext(), {
+          startAt: localToInstant(bounds.first),
+          endAt: localToInstant(bounds.nextFirst),
+        }).totalCents,
       };
     },
     [bounds.first],

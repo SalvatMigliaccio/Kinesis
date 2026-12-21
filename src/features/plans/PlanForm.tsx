@@ -9,7 +9,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { createPlan } from '../../application/plans';
 import { runCommand } from '../../application/runtime';
 import { listTreatments, type TreatmentRow } from '../../data/repositories/treatments';
-import { proposeInstallments, type Cadence } from '../../domain/installments';
+import { formatCadence } from '../../domain/installments';
 import { formatEuro, parseEuro } from '../../domain/money';
 import type { PlanError, PlanPaymentMode } from '../../domain/plans';
 import {
@@ -25,6 +25,7 @@ import { Body, Button, Chip, ErrorText, Field, Heading, Row, SwitchRow } from '.
 import { colors, fontFamily, font, MIN_TOUCH, radius, spacing } from '../../ui/theme';
 import { DateField } from '../shared/DateField';
 import { useDbQuery } from '../shared/useDbQuery';
+import { draftInstallments, InstallmentsSetup, newInstallmentDraft } from './InstallmentsEditor';
 
 const p = it.plans;
 const toInput = (c: number) => (c / 100).toFixed(2).replace('.', ',');
@@ -54,9 +55,7 @@ export function PlanForm({
   const [frequency, setFrequency] = useState('2');
   const [lines, setLines] = useState<LineState[]>([]);
   const [mode, setMode] = useState<PlanPaymentMode>('per_session');
-  const [count, setCount] = useState(2);
-  const [cadence, setCadence] = useState<Cadence>({ kind: 'monthly' });
-  const [firstDue, setFirstDue] = useState(formatItalianDate(today));
+  const [installmentDraft, setInstallmentDraft] = useState(() => newInstallmentDraft(today));
   const [generate, setGenerate] = useState(true);
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
@@ -78,12 +77,6 @@ export function PlanForm({
     start && freq >= 1 && totalSessions > 0
       ? addDays(start, Math.max(0, Math.ceil(totalSessions / freq) * 7 - 1))
       : null;
-  const firstDueIso = parseItalianDate(firstDue);
-  const installments =
-    mode === 'installments' && totalCents > 0 && firstDueIso
-      ? proposeInstallments(totalCents, count, cadence, firstDueIso)
-      : [];
-
   function addLine(t: TreatmentRow) {
     if (lines.some((l) => l.treatmentTypeId === t.id)) return;
     setLines((ls) => [
@@ -110,10 +103,8 @@ export function PlanForm({
         lines: parsedLines,
         ...(mode === 'installments'
           ? {
-              installments: installments.map((i) => ({
-                dueOn: i.dueOn,
-                amountCents: i.amountCents,
-              })),
+              installments: draftInstallments(installmentDraft, totalCents),
+              installmentCadence: formatCadence(installmentDraft.cadence),
             }
           : {}),
       }),
@@ -241,40 +232,11 @@ export function PlanForm({
         {p.modeHint[mode]}
       </Body>
       {mode === 'installments' ? (
-        <>
-          <Body small muted>
-            {p.installmentsCount}
-          </Body>
-          <Row wrap>
-            {[2, 3, 4, 6, 10, 12].map((n) => (
-              <Chip key={n} label={String(n)} selected={count === n} onPress={() => setCount(n)} />
-            ))}
-          </Row>
-          <Body small muted>
-            {p.cadence}
-          </Body>
-          <Row wrap>
-            <Chip
-              label={p.monthly}
-              selected={cadence.kind === 'monthly'}
-              onPress={() => setCadence({ kind: 'monthly' })}
-            />
-            {[2, 4].map((w) => (
-              <Chip
-                key={w}
-                label={p.everyWeeks(w)}
-                selected={cadence.kind === 'weeks' && cadence.weeks === w}
-                onPress={() => setCadence({ kind: 'weeks', weeks: w })}
-              />
-            ))}
-          </Row>
-          <DateField label={p.firstDue} value={firstDue} onChange={setFirstDue} />
-          {installments.map((i) => (
-            <Body key={i.number} small>
-              {p.installmentRow(i.number, formatLocalDateShort(i.dueOn), formatEuro(i.amountCents))}
-            </Body>
-          ))}
-        </>
+        <InstallmentsSetup
+          draft={installmentDraft}
+          onChange={setInstallmentDraft}
+          totalCents={totalCents}
+        />
       ) : null}
 
       <View style={styles.summary}>
