@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { session } from '../../application/session';
 import type { AccessCodeKind } from '../../domain/security';
 import { it } from '../../i18n/it';
+import { AppLogo } from '../shared/AppLogo';
 import { Body, Button, ErrorText, Field, Title } from '../../ui/components';
 import { colors, spacing } from '../../ui/theme';
 
@@ -36,6 +37,9 @@ export function SetupScreen() {
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <View style={styles.card}>
+        <View style={styles.logoRow}>
+          <AppLogo size={72} />
+        </View>
         <Title>{it.setup.title}</Title>
         <Body muted>{it.setup.intro}</Body>
         <Body>{it.setup.chooseKind}</Body>
@@ -77,6 +81,7 @@ export function SetupScreen() {
 }
 
 const styles = StyleSheet.create({
+  logoRow: { alignItems: 'center', marginBottom: 8 },
   container: {
     flexGrow: 1,
     justifyContent: 'center',

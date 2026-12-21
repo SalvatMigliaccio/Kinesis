@@ -4,9 +4,12 @@
  * e coprono da soli le sedute in ordine di data (`reconcilePlan`, ADR-14, idempotente).
  */
 import {
+  deleteAppointmentItemRow,
+  deleteAppointmentRow,
   insertAppointment,
   insertAppointmentItems,
   listAppointmentsBetween,
+  updateAppointmentItemRow,
 } from '../data/repositories/appointments';
 import { getPatient, updatePatientRow } from '../data/repositories/patients';
 import {
@@ -23,12 +26,16 @@ import {
   coveredByOthers,
   getPlan,
   insertInstallments,
+  cancelInstallmentsAfter,
+  futureScheduledPlanItems,
+  futureUnpaidItemsOfLine,
   insertPlanChange,
   insertPlan,
   insertPlanLines,
   listPatientPlans,
   planInstallments,
   planIdOfLine,
+  planHistory,
   planItems,
   planLineOwner,
   planLines,
@@ -128,6 +135,8 @@ export function createPlan(ctx: AppContext, patientId: string, input: PlanInput)
  * anticipi occasionali registrati sul percorso (RF-PIA-06 CA2).
  */
 export function reconcilePlan(ctx: AppContext, planId: string): void {
+  // Un percorso concluso o interrotto non ridistribuisce più: il disponibile è credito.
+  if (getPlan(ctx.db, planId)?.status !== 'active') return;
   const payments = planPayments(ctx.db, planId);
   const current = planPaymentAllocations(ctx.db, planId);
   if (payments.length === 0 && current.length === 0) return;
@@ -515,4 +524,149 @@ export function renewPlan(ctx: AppContext, planId: string, startOn: LocalDate): 
   const r = createPlan(ctx, plan.patientId, input);
   if (r.ok && plan.scheduleRule) updatePlanRow(ctx.db, r.id, { scheduleRule: plan.scheduleRule });
   return r;
+}
+
+export type ClosePlanResult =
+  | { ok: true; deletedSessions: number; cancelledInstallments: number; creditCents: number }
+  | { ok: false; reason: 'not_found' | 'not_active' };
+
+/** Sedute future ancora programmate: il numero si mostra nella conferma di interruzione. */
+export function futureSessionsOfPlan(ctx: AppContext, planId: string): number {
+  return futureScheduledPlanItems(ctx.db, planId, ctx.now().toISOString()).length;
+}
+
+/**
+ * Chiude il percorso come concluso o interrotto (RF-PIA-08). Interrompendo si eliminano le sedute
+ * future ancora programmate (le voci, o l'intero appuntamento se aveva solo quella). Le rate non
+ * ancora scadute si annullano; il versato non usato da sedute resta come credito del paziente.
+ */
+export function closePlan(
+  ctx: AppContext,
+  planId: string,
+  how: 'completed' | 'interrupted',
+): ClosePlanResult {
+  const plan = getPlan(ctx.db, planId);
+  if (!plan) return { ok: false, reason: 'not_found' };
+  if (plan.status !== 'active') return { ok: false, reason: 'not_active' };
+  const now = ctx.now();
+  const nowIso = now.toISOString();
+  let deletedSessions = 0;
+  let cancelledInstallments = 0;
+  ctx.db.transaction((tx) => {
+    const c = { ...ctx, db: tx as unknown as AppContext['db'] };
+    if (how === 'interrupted') {
+      for (const f of futureScheduledPlanItems(tx, planId, nowIso)) {
+        if (f.itemsInAppointment <= 1) deleteAppointmentRow(tx, f.appointmentId);
+        else deleteAppointmentItemRow(tx, f.itemId);
+        deletedSessions++;
+      }
+      // Con le sedute eliminate, il versato si ridistribuisce sulle sedute rimaste, poi si chiude.
+      reconcilePlan(c, planId);
+    }
+    cancelledInstallments = cancelInstallmentsAfter(tx, planId, instantToLocalDate(now), nowIso);
+    updatePlanRow(tx, planId, { status: how, closedAt: nowIso, updatedAt: nowIso });
+    insertPlanChange(tx, {
+      id: ctx.newId(),
+      planId,
+      field: 'status',
+      oldValue: 'active',
+      newValue: how,
+      changedAt: nowIso,
+    });
+  });
+  return {
+    ok: true,
+    deletedSessions,
+    cancelledInstallments,
+    creditCents: planDetail(ctx, planId)?.availableCents ?? 0,
+  };
+}
+
+/** Riapre un percorso concluso o interrotto (RF-PIA-08 CA3). */
+export function reopenPlan(ctx: AppContext, planId: string): boolean {
+  const plan = getPlan(ctx.db, planId);
+  if (!plan || plan.status === 'active') return false;
+  const nowIso = ctx.now().toISOString();
+  ctx.db.transaction((tx) => {
+    const c = { ...ctx, db: tx as unknown as AppContext['db'] };
+    updatePlanRow(tx, planId, { status: 'active', closedAt: null, updatedAt: nowIso });
+    insertPlanChange(tx, {
+      id: ctx.newId(),
+      planId,
+      field: 'status',
+      oldValue: plan.status,
+      newValue: 'active',
+      changedAt: nowIso,
+    });
+    reconcilePlan(c, planId);
+  });
+  return true;
+}
+
+export type LineEditResult =
+  | { ok: true; repricedSessions: number }
+  | { ok: false; reason: 'not_found' | 'below_used' | 'invalid' };
+
+/**
+ * Modifica una riga (RF-PIA-05): il numero di sedute si può ridurre fino a svolte + prenotate e
+ * sempre aumentare; il nuovo prezzo concordato vale per le sedute future non ancora pagate solo se
+ * richiesto (CA3), mai per quelle svolte. Ogni cambio finisce nello storico (CA5).
+ */
+export function updatePlanLine(
+  ctx: AppContext,
+  lineId: string,
+  input: { sessionsCount: number; agreedPriceCents: number; applyToFutureUnpaid: boolean },
+): LineEditResult {
+  const owner = planLineOwner(ctx.db, lineId);
+  if (!owner) return { ok: false, reason: 'not_found' };
+  if (
+    !Number.isInteger(input.sessionsCount) ||
+    input.sessionsCount < 1 ||
+    input.sessionsCount > 200 ||
+    !Number.isInteger(input.agreedPriceCents) ||
+    input.agreedPriceCents < 0
+  )
+    return { ok: false, reason: 'invalid' };
+  const used = usedByLine(ctx.db, [lineId]).get(lineId) ?? 0;
+  if (input.sessionsCount < used) return { ok: false, reason: 'below_used' };
+  const line = planLines(ctx.db, owner.planId).find((l) => l.id === lineId)!;
+  const nowIso = ctx.now().toISOString();
+  let repricedSessions = 0;
+  ctx.db.transaction((tx) => {
+    const c = { ...ctx, db: tx as unknown as AppContext['db'] };
+    const log = (field: string, oldValue: number, newValue: number) =>
+      insertPlanChange(tx, {
+        id: ctx.newId(),
+        planId: owner.planId,
+        planLineId: lineId,
+        field,
+        oldValue: String(oldValue),
+        newValue: String(newValue),
+        changedAt: nowIso,
+      });
+    if (input.sessionsCount !== line.sessionsCount)
+      log('sessions_count', line.sessionsCount, input.sessionsCount);
+    if (input.agreedPriceCents !== line.agreedPriceCents) {
+      log('agreed_price_cents', line.agreedPriceCents, input.agreedPriceCents);
+      if (input.applyToFutureUnpaid)
+        for (const item of futureUnpaidItemsOfLine(tx, lineId, nowIso)) {
+          updateAppointmentItemRow(tx, item.itemId, {
+            dueCents: input.agreedPriceCents,
+            updatedAt: nowIso,
+          });
+          repricedSessions++;
+        }
+    }
+    updatePlanLineRow(tx, lineId, {
+      sessionsCount: input.sessionsCount,
+      agreedPriceCents: input.agreedPriceCents,
+      updatedAt: nowIso,
+    });
+    reconcilePlan(c, owner.planId);
+  });
+  return { ok: true, repricedSessions };
+}
+
+export function planChanges(ctx: AppContext, planId: string) {
+  return planHistory(ctx.db, planId);
 }

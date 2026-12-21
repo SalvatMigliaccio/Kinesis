@@ -2,15 +2,16 @@
  * Pazienti (mockup `Pazienti`): elenco con ricerca e filtri, scheda con 4 tab (RF-PAZ, RF-SCH-04).
  * Su tablet in orizzontale elenco e scheda sono affiancati; su schermi stretti si apre la scheda.
  */
+import { MaterialIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { archivePatient, deletePatient, unarchivePatient } from '../../application/patients';
-import { runCommand } from '../../application/runtime';
+import { patientAccount } from '../../application/payments';
+import { patientPlans } from '../../application/plans';
+import { appContext, runCommand } from '../../application/runtime';
 import { listPatientAppointments } from '../../data/repositories/appointments';
-import { openBalanceByPatient } from '../../data/repositories/payments';
-import { formatEuro } from '../../domain/money';
 import {
   countPatients,
   getPatient,
@@ -18,32 +19,39 @@ import {
   type PatientFilter,
   type PatientRow,
 } from '../../data/repositories/patients';
+import { openBalanceByPatient } from '../../data/repositories/payments';
+import { formatEuro } from '../../domain/money';
 import { displayName, formatPhone, initials } from '../../domain/patients';
-import { formatLocalDateShort, instantToLocalDate } from '../../domain/time';
+import {
+  formatItalianDate,
+  formatLocalDateShort,
+  instantToLocalDate,
+  instantToLocalTime,
+} from '../../domain/time';
 import { it } from '../../i18n/it';
 import {
   Avatar,
   Body,
   Button,
-  Card,
   Chip,
   ConfirmButton,
-  EmptyState,
   ErrorText,
-  Field,
   Heading,
+  IconButton,
+  PageHeader,
   Row,
-  Title,
+  SearchField,
+  StatTile,
   WarningText,
 } from '../../ui/components';
 import { colors, font, fontFamily, MIN_TOUCH, radius, spacing } from '../../ui/theme';
-import { useDbQuery } from '../shared/useDbQuery';
-import { AppointmentList } from '../calendar/AppointmentList';
 import { PatientAccount } from '../payments/PatientAccount';
 import { PlansTab } from '../plans/PlansTab';
+import { useDbQuery } from '../shared/useDbQuery';
 import { useLayout } from '../shared/useLayout';
 import { usePersonTerm } from '../shared/usePersonTerm';
 import { PatientForm } from './PatientForm';
+import { PatientHistory } from './PatientHistory';
 
 const NEW = 'new';
 
@@ -52,7 +60,14 @@ function openPatient(id: string | null) {
 }
 
 function PatientList({ selectedId }: { selectedId: string | null }) {
-  const [query, setQuery] = useState('');
+  // Ricerca avviata dalla Home ("Cerca un paziente…").
+  const { q } = useLocalSearchParams<{ q?: string }>();
+  const [query, setQuery] = useState(q ?? '');
+  const [lastQ, setLastQ] = useState(q);
+  if (q !== lastQ) {
+    setLastQ(q);
+    setQuery(q ?? '');
+  }
   const [filter, setFilter] = useState<PatientFilter | 'open'>('active');
   const open = useDbQuery(['payment', 'appointment'], (db) => openBalanceByPatient(db), []);
   const listed = useDbQuery(
@@ -62,28 +77,17 @@ function PatientList({ selectedId }: { selectedId: string | null }) {
   );
   // "Saldo aperto": da incassare > 0, sedute svolte e prenotate (RF-PAZ-08 CA2, RF-REP-04).
   const patients = filter === 'open' ? listed.filter((p) => open.has(p.id)) : listed;
-  const activeCount = useDbQuery(['patient'], (db) => countPatients(db, 'active'), []);
-  const term = usePersonTerm();
 
   return (
-    <View style={styles.list}>
-      <View style={styles.listHeader}>
-        <View style={styles.flex}>
-          <Title>{term.plural}</Title>
-          <Body muted small>
-            {term.active(activeCount)}
-          </Body>
-        </View>
-        <Button label={term.newOne} variant="tonal" onPress={() => openPatient(NEW)} />
-      </View>
-      <Field
-        label={it.patients.search}
+    <View style={[styles.panel, styles.list]}>
+      <SearchField
+        filled
+        label={it.patients.searchShort}
+        accessibilityLabel={it.patients.search}
         value={query}
         onChangeText={setQuery}
-        placeholder="es. Rossi, 333…"
-        autoComplete="off"
       />
-      <Row wrap>
+      <Row wrap gap={6}>
         {(['active', 'open', 'archived', 'all'] as const).map((f) => (
           <Chip
             key={f}
@@ -95,6 +99,7 @@ function PatientList({ selectedId }: { selectedId: string | null }) {
       </Row>
       <FlatList
         data={patients}
+        style={styles.flex}
         keyExtractor={(p) => p.id}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
@@ -133,141 +138,232 @@ function PatientList({ selectedId }: { selectedId: string | null }) {
 
 type Tab = 'appointments' | 'plans' | 'records' | 'details';
 
+/** Un dato anagrafico in sola lettura. */
+function Fact({ label, value }: { label: string; value: string | null | undefined }) {
+  return (
+    <View style={styles.fact}>
+      <Text style={styles.factLabel}>{label}</Text>
+      <Text style={styles.factValue}>{value?.trim() || it.patients.notSet}</Text>
+    </View>
+  );
+}
+
 function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () => void }) {
-  const [tab, setTab] = useState<Tab>('details');
+  const { tablet } = useLayout();
+  const [tab, setTab] = useState<Tab>('appointments');
+  // Paziente di cui si stanno modificando i dati: passando a un altro si torna in lettura.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = editingId === patient.id;
   const appointments = useDbQuery(
     ['appointment', 'treatment_type', 'payment'],
     (db) => listPatientAppointments(db, patient.id),
     [patient.id],
   );
+  const { balance } = useDbQuery(
+    ['payment', 'appointment', 'treatment_type'],
+    () => patientAccount(appContext(), patient.id),
+    [patient.id],
+  );
+  const plan = useDbQuery(
+    ['treatment_plan', 'appointment', 'payment', 'treatment_type'],
+    () => patientPlans(appContext(), patient.id).find((d) => d.plan.status === 'active'),
+    [patient.id],
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const archived = !!patient.archivedAt;
+  const nowIso = new Date().toISOString();
+  const next = appointments.filter((a) => a.status === 'scheduled' && a.startAt > nowIso).at(-1);
+  const f = it.patients.fields;
+  const tiles = it.patients.tiles;
 
   return (
-    <ScrollView
-      style={styles.flex}
-      contentContainerStyle={styles.detail}
-      keyboardShouldPersistTaps="handled"
-    >
-      {onBack ? <Button label={`‹ ${it.patients.back}`} variant="text" onPress={onBack} /> : null}
-      <Card>
+    <View style={[styles.panel, styles.flex]}>
+      <ScrollView
+        contentContainerStyle={[styles.detail, !tablet && styles.detailNarrow]}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.headerRow}>
-          <Avatar text={initials(patient)} selected />
-          <View style={styles.flex}>
-            <Heading>{displayName(patient)}</Heading>
+          {onBack ? (
+            <IconButton icon="arrow-back" label={it.patients.back} onPress={onBack} />
+          ) : null}
+          <Avatar text={initials(patient)} selected size={tablet ? 56 : 44} />
+          <View style={styles.headerText}>
+            <Text style={styles.name} accessibilityRole="header">
+              {displayName(patient)}
+            </Text>
             <Body muted small>
               {[
                 formatPhone(patient.phoneE164),
                 it.patients.since(formatLocalDateShort(instantToLocalDate(patient.createdAt))),
+                archived ? it.patients.archivedBadge : null,
               ]
                 .filter(Boolean)
                 .join(' · ')}
-              {archived ? ` · ${it.patients.archivedBadge}` : ''}
             </Body>
           </View>
-          {patient.phoneE164 ? (
-            <Button
-              label={it.patients.whatsapp}
-              variant="secondary"
-              onPress={() => void Linking.openURL(`https://wa.me/${patient.phoneE164!.slice(1)}`)}
-            />
-          ) : null}
-        </View>
-      </Card>
-
-      <View style={styles.tabs} accessibilityRole="tablist">
-        {(['appointments', 'plans', 'records', 'details'] as const).map((t) => (
-          <Pressable
-            key={t}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === t }}
-            onPress={() => setTab(t)}
-            style={[styles.tab, tab === t && styles.tabActive]}
-          >
-            <Text style={[styles.tabText, tab === t && styles.tabTextActive]}>
-              {it.patients.tabs[t]}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-
-      {tab === 'details' ? (
-        <Card>
-          <PatientForm
-            key={patient.id + patient.updatedAt}
-            patient={patient}
-            onSaved={() => setNotice(null)}
-          />
-          <View style={styles.divider} />
-          {notice ? <WarningText>{notice}</WarningText> : null}
-          <Row wrap>
-            {archived ? (
+          <Row>
+            {patient.phoneE164 ? (
               <Button
-                label={it.patients.unarchive}
+                label={it.patients.whatsapp}
+                icon={<MaterialIcons name="chat" size={18} color={colors.primary} />}
                 variant="secondary"
-                onPress={() => runCommand(['patient'], (ctx) => unarchivePatient(ctx, patient.id))}
+                onPress={() => void Linking.openURL(`https://wa.me/${patient.phoneE164!.slice(1)}`)}
               />
-            ) : (
-              <ConfirmButton
-                label={it.patients.archive}
-                confirmLabel={it.patients.archiveConfirm}
-                variant="secondary"
-                onConfirm={() => {
-                  const r = runCommand(['patient'], (ctx) => archivePatient(ctx, patient.id));
-                  if (r.futureAppointments > 0)
-                    setNotice(it.patients.futureAppointments(r.futureAppointments));
-                }}
-              />
-            )}
-            <ConfirmButton
-              label={it.patients.delete}
-              confirmLabel={it.patients.deleteConfirm}
-              onConfirm={() => {
-                const r = runCommand(['patient'], (ctx) => deletePatient(ctx, patient.id));
-                if (r.ok) openPatient(null);
-                else if (r.reason === 'has_history') setNotice(it.patients.hasHistory);
+            ) : null}
+            <Button
+              label={it.patients.edit}
+              variant="secondary"
+              onPress={() => {
+                setTab('details');
+                setEditingId(patient.id);
               }}
             />
           </Row>
-        </Card>
-      ) : tab === 'appointments' ? (
-        <>
-          <PatientAccount
-            patientId={patient.id}
-            doneVisits={appointments.filter((a) => a.status === 'done').length}
+        </View>
+
+        <View style={styles.tiles}>
+          <StatTile
+            label={tiles.plan}
+            value={plan ? tiles.planValue(plan.progress.done, plan.progress.total) : tiles.noPlan}
           />
-          <Card>
-            {appointments.length ? (
-              <AppointmentList appointments={appointments} show="date" />
-            ) : (
-              <Body muted>{it.agenda.patientEmpty}</Body>
-            )}
-          </Card>
-        </>
-      ) : tab === 'plans' ? (
-        <PlansTab patientId={patient.id} />
-      ) : (
-        <Card>
-          <Body muted>{it.patients.tabComing[tab]}</Body>
-        </Card>
-      )}
-    </ScrollView>
+          <StatTile
+            label={tiles.next}
+            value={
+              next
+                ? `${formatLocalDateShort(instantToLocalDate(next.startAt)).replace(/ \d{4}$/, '')}, ${instantToLocalTime(next.startAt)}`
+                : tiles.noNext
+            }
+          />
+          <StatTile
+            label={tiles.paid}
+            value={formatEuro(balance.paidCents)}
+            sub={
+              balance.creditCents > 0
+                ? `${it.payments.summary.credit} ${formatEuro(balance.creditCents)}`
+                : undefined
+            }
+          />
+          <StatTile
+            label={tiles.toCollect}
+            value={formatEuro(balance.toCollectCents)}
+            sub={
+              balance.toCollectFutureCents > 0
+                ? it.payments.summary.future(formatEuro(balance.toCollectFutureCents))
+                : undefined
+            }
+          />
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.tabsScroll}
+          contentContainerStyle={styles.tabs}
+          accessibilityRole="tablist"
+        >
+          {(['appointments', 'plans', 'records', 'details'] as const).map((k) => (
+            <Pressable
+              key={k}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: tab === k }}
+              onPress={() => setTab(k)}
+              style={[styles.tab, tab === k && styles.tabActive]}
+            >
+              <Text style={[styles.tabText, tab === k && styles.tabTextActive]}>
+                {it.patients.tabs[k]}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        {tab === 'appointments' ? (
+          <>
+            <PatientAccount key={patient.id} patientId={patient.id} />
+            <Heading>{it.patients.history.title}</Heading>
+            <PatientHistory key={`h-${patient.id}`} appointments={appointments} compact={!tablet} />
+          </>
+        ) : tab === 'plans' ? (
+          <PlansTab key={patient.id} patientId={patient.id} />
+        ) : tab === 'records' ? (
+          <Body muted>{it.patients.tabComing.records}</Body>
+        ) : editing ? (
+          <>
+            <PatientForm
+              key={patient.id}
+              patient={patient}
+              onSaved={() => {
+                setNotice(null);
+                setEditingId(null);
+              }}
+              onCancel={() => setEditingId(null)}
+            />
+            <View style={styles.divider} />
+            {notice ? <WarningText>{notice}</WarningText> : null}
+            <Row wrap>
+              {archived ? (
+                <Button
+                  label={it.patients.unarchive}
+                  variant="secondary"
+                  onPress={() =>
+                    runCommand(['patient'], (ctx) => unarchivePatient(ctx, patient.id))
+                  }
+                />
+              ) : (
+                <ConfirmButton
+                  label={it.patients.archive}
+                  confirmLabel={it.patients.archiveConfirm}
+                  variant="secondary"
+                  onConfirm={() => {
+                    const r = runCommand(['patient'], (ctx) => archivePatient(ctx, patient.id));
+                    if (r.futureAppointments > 0)
+                      setNotice(it.patients.futureAppointments(r.futureAppointments));
+                  }}
+                />
+              )}
+              <ConfirmButton
+                label={it.patients.delete}
+                confirmLabel={it.patients.deleteConfirm}
+                onConfirm={() => {
+                  const r = runCommand(['patient'], (ctx) => deletePatient(ctx, patient.id));
+                  if (r.ok) openPatient(null);
+                  else if (r.reason === 'has_history') setNotice(it.patients.hasHistory);
+                }}
+              />
+            </Row>
+          </>
+        ) : (
+          <View style={styles.facts}>
+            <Fact label={f.phone} value={formatPhone(patient.phoneE164)} />
+            <Fact label={f.email} value={patient.email} />
+            <Fact label={f.taxCode} value={patient.taxCode} />
+            <Fact label={f.birthOn} value={formatItalianDate(patient.birthOn)} />
+            <Fact label={f.address} value={patient.address} />
+            <Fact label={f.prescribingDoctor} value={patient.prescribingDoctor} />
+            <Fact label={f.privacyConsentOn} value={formatItalianDate(patient.privacyConsentOn)} />
+            <Fact label={f.adminNotes} value={patient.adminNotes} />
+          </View>
+        )}
+      </ScrollView>
+    </View>
   );
 }
 
 function NewPatient({ onBack }: { onBack?: () => void }) {
+  const term = usePersonTerm();
   return (
-    <ScrollView
-      style={styles.flex}
-      contentContainerStyle={styles.detail}
-      keyboardShouldPersistTaps="handled"
-    >
-      {onBack ? <Button label={`‹ ${it.patients.back}`} variant="text" onPress={onBack} /> : null}
-      <Card>
-        <Heading>{it.patients.new}</Heading>
+    <View style={[styles.panel, styles.flex]}>
+      <ScrollView contentContainerStyle={styles.detail} keyboardShouldPersistTaps="handled">
+        <Row>
+          {onBack ? (
+            <IconButton icon="arrow-back" label={it.patients.back} onPress={onBack} />
+          ) : null}
+          <Text style={styles.name} accessibilityRole="header">
+            {term.newOne}
+          </Text>
+        </Row>
         <PatientForm onSaved={(id) => openPatient(id)} onCancel={() => openPatient(null)} />
-      </Card>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -278,19 +374,21 @@ function DetailPane({ id, onBack }: { id: string | null; onBack?: () => void }) 
     [id],
   );
   if (id === NEW) return <NewPatient {...(onBack ? { onBack } : {})} />;
-  if (!patient) {
-    return id ? (
-      <View style={styles.detail}>
-        <ErrorText>{it.patients.noResults}</ErrorText>
+  if (!patient)
+    return (
+      <View style={[styles.panel, styles.flex, styles.emptyPane]}>
+        {id ? (
+          <ErrorText>{it.patients.noResults}</ErrorText>
+        ) : (
+          <>
+            <View style={styles.emptyIcon}>
+              <MaterialIcons name="people-outline" size={32} color={colors.primary} />
+            </View>
+            <Body muted>{it.patients.selectHint}</Body>
+          </>
+        )}
       </View>
-    ) : (
-      <EmptyState
-        title={it.patients.title}
-        body={it.patients.selectHint}
-        action={<Button label={it.patients.new} onPress={() => openPatient(NEW)} />}
-      />
     );
-  }
   return <PatientDetail patient={patient} {...(onBack ? { onBack } : {})} />;
 }
 
@@ -298,65 +396,69 @@ export function PatientsScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const id = typeof params.id === 'string' && params.id ? params.id : null;
   const { wide } = useLayout();
+  const activeCount = useDbQuery(['patient'], (db) => countPatients(db, 'active'), []);
+  const term = usePersonTerm();
 
-  if (wide) {
+  if (!wide && id)
     return (
-      <View style={styles.split}>
-        <View style={styles.listPane}>
-          <PatientList selectedId={id} />
-        </View>
-        <View style={styles.detailPane}>
-          <DetailPane id={id} />
-        </View>
+      <View style={[styles.root, styles.rootNarrow]}>
+        <DetailPane id={id} onBack={() => openPatient(null)} />
       </View>
     );
-  }
-  return id ? (
-    <DetailPane id={id} onBack={() => openPatient(null)} />
-  ) : (
-    <PatientList selectedId={null} />
+  return (
+    <View style={[styles.root, !wide && styles.rootNarrow]}>
+      <PageHeader title={term.plural} aside={term.active(activeCount)}>
+        <Button
+          label={term.newOne}
+          icon={<MaterialIcons name="person-add-alt" size={18} color={colors.primaryText} />}
+          onPress={() => openPatient(NEW)}
+        />
+      </PageHeader>
+      <View style={styles.split}>
+        <View style={wide ? styles.listPane : styles.flex}>
+          <PatientList selectedId={id} />
+        </View>
+        {wide ? <DetailPane id={id} /> : null}
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  rowBalance: {
-    fontFamily: fontFamily.semibold,
-    fontSize: font.small,
-    color: colors.status.toCollect.fg,
-  },
-  flex: { flex: 1 },
-  split: { flex: 1, flexDirection: 'row' },
-  listPane: {
-    width: 360,
-    borderRightWidth: 1,
-    borderRightColor: colors.divider,
-    backgroundColor: colors.surface,
-  },
-  detailPane: { flex: 1 },
-  list: { flex: 1, padding: spacing.lg, gap: spacing.md },
-  listHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  root: { flex: 1, padding: spacing.lg, gap: 16 },
+  rootNarrow: { padding: 12, gap: 12 },
+  flex: { flex: 1, minWidth: 0 },
+  split: { flex: 1, minHeight: 0, flexDirection: 'row', gap: 20 },
+  listPane: { width: 330 },
+  panel: { backgroundColor: colors.surface, borderRadius: radius.card, overflow: 'hidden' },
+  list: { flex: 1, padding: 16, gap: 10 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
+    gap: 12,
     minHeight: MIN_TOUCH + 8,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radius.md,
+    paddingHorizontal: 10,
+    borderRadius: 14,
   },
   rowSelected: { backgroundColor: colors.primaryContainer },
-  rowName: { fontFamily: fontFamily.semibold, fontSize: font.body, color: colors.text },
-  rowSub: { fontFamily: fontFamily.regular, fontSize: font.small, color: colors.textMuted },
-  detail: { padding: spacing.lg, gap: spacing.md },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  tabs: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    borderBottomWidth: 1,
-    borderBottomColor: colors.divider,
+  rowName: { fontFamily: fontFamily.semibold, fontSize: font.label, color: colors.text },
+  rowSub: { fontFamily: fontFamily.regular, fontSize: 12, color: colors.textMuted },
+  rowBalance: { fontFamily: fontFamily.semibold, fontSize: 12, color: colors.status.toCollect.fg },
+  detail: { padding: 24, gap: 18 },
+  detailNarrow: { padding: 16, gap: 14 },
+  headerRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 14 },
+  headerText: { flexGrow: 1, flexShrink: 1, flexBasis: 180, gap: 2 },
+  name: {
+    fontFamily: fontFamily.bold,
+    fontSize: 22,
+    letterSpacing: -0.2,
+    color: colors.text,
   },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  tabsScroll: { flexGrow: 0, borderBottomWidth: 1, borderBottomColor: colors.divider },
+  tabs: { gap: 22 },
   tab: {
-    paddingHorizontal: spacing.md,
-    minHeight: MIN_TOUCH,
+    minHeight: 44,
     justifyContent: 'center',
     borderBottomWidth: 3,
     borderBottomColor: 'transparent',
@@ -364,5 +466,27 @@ const styles = StyleSheet.create({
   tabActive: { borderBottomColor: colors.primary },
   tabText: { fontFamily: fontFamily.medium, fontSize: font.label, color: colors.textMuted },
   tabTextActive: { fontFamily: fontFamily.semibold, color: colors.primary },
+  facts: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  fact: {
+    flexGrow: 1,
+    flexBasis: '46%',
+    minWidth: 220,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    backgroundColor: colors.background,
+    gap: 3,
+  },
+  factLabel: { fontFamily: fontFamily.regular, fontSize: 12, color: colors.textMuted },
+  factValue: { fontFamily: fontFamily.semibold, fontSize: font.body, color: colors.text },
   divider: { height: 1, backgroundColor: colors.divider },
+  emptyPane: { alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
+  emptyIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primaryContainer,
+  },
 });

@@ -4,10 +4,13 @@
  */
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, usePathname, type Href } from 'expo-router';
-import type { ComponentProps, ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { exportBackupToFile } from '../../application/backupActions';
+import { daysSince } from '../../domain/backup';
+import { formatLocalDateShort, instantToLocalDate } from '../../domain/time';
 import { it } from '../../i18n/it';
 import {
   colors,
@@ -18,6 +21,8 @@ import {
   SIDEBAR_WIDTH,
   spacing,
 } from '../../ui/theme';
+import { healthTone, useBackupStatus } from '../backup/BackupCard';
+import { AppLogo } from '../shared/AppLogo';
 import { useLayout } from '../shared/useLayout';
 import { usePersonTerm } from '../shared/usePersonTerm';
 
@@ -70,13 +75,42 @@ function SideItem({ item, pathname }: { item: NavItem; pathname: string }) {
   );
 }
 
+/** Stato del backup in fondo al menu (mockup): data dell'ultimo e "Scarica backup". */
+function BackupBox() {
+  const status = useBackupStatus();
+  const tone = healthTone(status.health);
+  const [busy, setBusy] = useState(false);
+  return (
+    <View style={[styles.backupBox, status.health !== 'ok' && { backgroundColor: tone.bg }]}>
+      <Text style={styles.backupLabel}>{it.home.backupLast}</Text>
+      <Text style={[styles.backupValue, status.health !== 'ok' && { color: tone.fg }]}>
+        {status.lastAt
+          ? it.home.backupDays(
+              formatLocalDateShort(instantToLocalDate(status.lastAt)),
+              daysSince(status.lastAt, new Date()),
+            )
+          : it.home.backupNever}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        disabled={busy}
+        onPress={() => {
+          setBusy(true);
+          void exportBackupToFile().finally(() => setBusy(false));
+        }}
+        hitSlop={6}
+      >
+        <Text style={styles.backupLink}>{busy ? it.backup.downloading : it.home.backupNow}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 function Sidebar({ pathname, nav }: { pathname: string; nav: NavItem[] }) {
   return (
     <View style={styles.sidebar} accessibilityRole="menu" accessibilityLabel={it.nav.menu}>
       <View style={styles.brand}>
-        <View style={styles.logo}>
-          <MaterialIcons name="show-chart" size={22} color="#FFFFFF" />
-        </View>
+        <AppLogo size={40} />
         <Text style={styles.brandText}>{it.app.name}</Text>
       </View>
       <Pressable
@@ -93,6 +127,7 @@ function Sidebar({ pathname, nav }: { pathname: string; nav: NavItem[] }) {
         <SideItem key={item.match} item={item} pathname={pathname} />
       ))}
       <View style={styles.flex} />
+      <BackupBox />
       <SideItem item={SETTINGS} pathname={pathname} />
     </View>
   );
@@ -187,26 +222,33 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingBottom: 16,
   },
-  logo: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: colors.primaryBright,
-    alignItems: 'center',
-    justifyContent: 'center',
+  backupBox: {
+    marginBottom: 8,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: colors.background,
+    gap: 2,
+  },
+  backupLabel: { fontFamily: fontFamily.regular, fontSize: 12, color: colors.textMuted },
+  backupValue: { fontFamily: fontFamily.semibold, fontSize: 14, color: colors.text },
+  backupLink: {
+    marginTop: 4,
+    fontFamily: fontFamily.semibold,
+    fontSize: 13,
+    color: colors.primary,
   },
   brandText: { fontFamily: fontFamily.bold, fontSize: 20, color: colors.text },
   newButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     height: 52,
-    paddingHorizontal: 20,
+    paddingHorizontal: 14,
     marginBottom: 12,
     borderRadius: 16,
     backgroundColor: colors.primaryContainer,
   },
-  newButtonText: { fontFamily: fontFamily.semibold, fontSize: 15, color: colors.primary },
+  newButtonText: { fontFamily: fontFamily.semibold, fontSize: font.label, color: colors.primary },
   pressed: { opacity: 0.85 },
   sideItem: {
     flexDirection: 'row',

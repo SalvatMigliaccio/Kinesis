@@ -11,6 +11,7 @@ import {
   updateAppointment,
 } from '../../src/application/appointments';
 import type { AppContext } from '../../src/application/context';
+import { markReminderOpened, upcomingReminders } from '../../src/application/reminders';
 import { makeIdGenerator } from '../../src/application/context';
 import { createPatient } from '../../src/application/patients';
 import { createTreatment } from '../../src/application/treatments';
@@ -184,5 +185,28 @@ describe('appuntamenti', () => {
     expect(del.paidCents).toBe(0);
     restoreAppointment(ctx, del.snapshot);
     expect(getAppointmentView(ctx.db, r.id)?.items).toHaveLength(1);
+  });
+});
+
+describe('promemoria di domani', () => {
+  it('elenca i programmati di domani con il messaggio e segna quelli aperti', () => {
+    const { ctx, patientId, tecarId } = setup();
+    // "Adesso" è martedì 3 novembre 2026 alle 12 UTC: domani è mercoledì 4.
+    const items = [{ treatmentTypeId: tecarId, dueCents: 5000 }];
+    const a = createAppointment(ctx, {
+      patientId,
+      startAt: '2026-11-04T09:30:00Z',
+      durationMin: 45,
+      items,
+    });
+    createAppointment(ctx, { patientId, startAt: '2026-11-05T09:30:00Z', durationMin: 45, items });
+    if (!a.ok) throw new Error();
+    const [day] = upcomingReminders(ctx);
+    expect(day?.date).toBe('2026-11-04');
+    expect(day?.appointments).toHaveLength(1);
+    expect(day?.appointments[0]?.text).toContain('mercoledì 4 novembre alle 10:30');
+    expect(day?.appointments[0]?.link).toBeNull(); // il paziente di prova non ha telefono
+    expect(markReminderOpened(ctx, a.id)).toBe(true);
+    expect(upcomingReminders(ctx)[0]?.appointments[0]?.reminderOpenedAt).not.toBeNull();
   });
 });

@@ -32,6 +32,8 @@ export interface AppointmentView {
   endAt: string;
   status: AppointmentStatus;
   notes: string | null;
+  /** Quando è stato aperto il promemoria WhatsApp (RF-PRO-03 CA2). */
+  reminderOpenedAt: string | null;
   items: AppointmentItemView[];
 }
 
@@ -78,6 +80,7 @@ const viewColumns = {
   endAt: appointment.endAt,
   status: appointment.status,
   notes: appointment.notes,
+  reminderOpenedAt: appointment.reminderOpenedAt,
 };
 
 /** Appuntamenti che toccano l'intervallo [fromIso, toIso). */

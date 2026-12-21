@@ -3,6 +3,7 @@
  * Solo un promemoria di quanto resta da ricevere: l'app non incassa nulla (C-11).
  */
 import { MaterialIcons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -77,6 +78,24 @@ function PatientGroup({
           </Pressable>
         ) : null}
       </View>
+      {group.plans.map((pl) => (
+        <View key={pl.planId} style={styles.session}>
+          <View style={styles.flex}>
+            <Text style={styles.sessionMain}>{t.planRow(pl.title)}</Text>
+            {pl.overdueCents > 0 ? (
+              <Text style={styles.overdue}>{t.planOverdue(formatEuro(pl.overdueCents))}</Text>
+            ) : null}
+          </View>
+          <Text style={styles.amount}>{formatEuro(pl.openCents)}</Text>
+          <Button
+            label={t.openPatient}
+            variant="text"
+            onPress={() =>
+              router.navigate({ pathname: '/patients', params: { id: group.patientId } })
+            }
+          />
+        </View>
+      ))}
       {group.past.length ? <Text style={styles.section}>{t.past}</Text> : null}
       {group.past.map((s) => (
         <SessionRow
@@ -225,5 +244,6 @@ const styles = StyleSheet.create({
   },
   sessionMain: { fontFamily: fontFamily.regular, fontSize: font.body, color: colors.text },
   sessionSub: { fontFamily: fontFamily.regular, fontSize: font.small, color: colors.textMuted },
+  overdue: { fontFamily: fontFamily.semibold, fontSize: font.small, color: colors.danger },
   amount: { fontFamily: fontFamily.semibold, fontSize: font.body, color: colors.text },
 });

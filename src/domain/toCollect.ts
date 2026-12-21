@@ -26,6 +26,23 @@ export interface OpenSession {
   daysAgo: number;
 }
 
+/** Percorso anticipato o a rate: una riga per percorso invece delle sedute (RF-REP-04 CA1). */
+export interface PlanToCollect {
+  planId: string;
+  title: string;
+  /** Quanto manca da versare sul percorso (nel periodo, se filtrato). */
+  openCents: Cents;
+  /** Di cui rate scadute. */
+  overdueCents: Cents;
+}
+
+export interface PlanToCollectRow extends PlanToCollect {
+  patientId: string;
+  firstName: string;
+  lastName: string;
+  phoneE164: string | null;
+}
+
 export interface PatientToCollect {
   patientId: string;
   firstName: string;
@@ -33,6 +50,7 @@ export interface PatientToCollect {
   phoneE164: string | null;
   past: OpenSession[];
   future: OpenSession[];
+  plans: PlanToCollect[];
   totalCents: Cents;
 }
 
@@ -46,7 +64,11 @@ export interface ToCollectSummary {
 const DAY_MS = 86_400_000;
 
 /** Una riga per voce aperta → una seduta per appuntamento, un gruppo per paziente. */
-export function groupToCollect(rows: readonly OpenSessionRow[], now: Date): ToCollectSummary {
+export function groupToCollect(
+  rows: readonly OpenSessionRow[],
+  now: Date,
+  planRows: readonly PlanToCollectRow[] = [],
+): ToCollectSummary {
   const byPatient = new Map<string, PatientToCollect>();
   const sessions = new Map<string, { patientId: string; session: OpenSession; past: boolean }>();
   for (const r of rows) {
@@ -79,8 +101,31 @@ export function groupToCollect(rows: readonly OpenSessionRow[], now: Date): ToCo
         phoneE164: r.phoneE164,
         past: [],
         future: [],
+        plans: [],
         totalCents: 0,
       });
+  }
+  for (const pr of planRows) {
+    if (pr.openCents <= 0) continue;
+    if (!byPatient.has(pr.patientId))
+      byPatient.set(pr.patientId, {
+        patientId: pr.patientId,
+        firstName: pr.firstName,
+        lastName: pr.lastName,
+        phoneE164: pr.phoneE164,
+        past: [],
+        future: [],
+        plans: [],
+        totalCents: 0,
+      });
+    const p = byPatient.get(pr.patientId)!;
+    p.plans.push({
+      planId: pr.planId,
+      title: pr.title,
+      openCents: pr.openCents,
+      overdueCents: pr.overdueCents,
+    });
+    p.totalCents += pr.openCents;
   }
   for (const { patientId, session, past } of sessions.values()) {
     const p = byPatient.get(patientId)!;
@@ -96,11 +141,18 @@ export function groupToCollect(rows: readonly OpenSessionRow[], now: Date): ToCo
     }))
     // Prima chi ha sedute svolte da più tempo, poi per cognome.
     .sort((a, b) => {
-      const oldA = a.past[0]?.startAt ?? '9999';
-      const oldB = b.past[0]?.startAt ?? '9999';
+      const oldA =
+        a.past[0]?.startAt ?? (a.plans.some((x) => x.overdueCents > 0) ? '0000' : '9999');
+      const oldB =
+        b.past[0]?.startAt ?? (b.plans.some((x) => x.overdueCents > 0) ? '0000' : '9999');
       return oldA === oldB ? a.lastName.localeCompare(b.lastName, 'it') : oldA < oldB ? -1 : 1;
     });
-  const pastCents = sum(patients.flatMap((p) => p.past.map((s) => s.residualCents)));
-  const futureCents = sum(patients.flatMap((p) => p.future.map((s) => s.residualCents)));
+  // Le rate scadute contano come "già svolte" (arretrato), il resto del percorso come futuro.
+  const pastCents =
+    sum(patients.flatMap((p) => p.past.map((s) => s.residualCents))) +
+    sum(patients.flatMap((p) => p.plans.map((x) => x.overdueCents)));
+  const futureCents =
+    sum(patients.flatMap((p) => p.future.map((s) => s.residualCents))) +
+    sum(patients.flatMap((p) => p.plans.map((x) => x.openCents - x.overdueCents)));
   return { patients, totalCents: pastCents + futureCents, pastCents, futureCents };
 }

@@ -2,12 +2,18 @@
  * Tab "Percorsi" della scheda paziente (RF-SCH-04 CA2, RF-PIA-04, RF-PIA-07, RF-PAG-05):
  * elenco con avanzamento, rate, incassi sul percorso, generazione delle sedute e nuovo percorso.
  */
+import { MaterialIcons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import {
   addSessionsToLine,
+  closePlan,
   deletePlanPayment,
+  futureSessionsOfPlan,
+  planChanges,
+  reopenPlan,
+  updatePlanLine,
   patientPlans,
   recordPlanPayment,
   renewPlan,
@@ -23,6 +29,7 @@ import {
   instantToLocalDate,
   parseItalianDate,
 } from '../../domain/time';
+import { serviceColor } from '../../domain/treatments';
 import { it } from '../../i18n/it';
 import {
   Body,
@@ -34,6 +41,7 @@ import {
   Field,
   Heading,
   Row,
+  SwitchRow,
   WarningText,
 } from '../../ui/components';
 import { colors, fontFamily, font, radius, spacing } from '../../ui/theme';
@@ -44,15 +52,34 @@ import { PlanForm } from './PlanForm';
 
 const p = it.plans;
 
-function Bar({ value, total }: { value: number; total: number }) {
+function Progress({
+  label,
+  text,
+  value,
+  total,
+  color,
+}: {
+  label: string;
+  text: string;
+  value: number;
+  total: number;
+  color: string;
+}) {
   const pct = total > 0 ? Math.min(100, Math.round((value / total) * 100)) : 0;
   return (
-    <View
-      style={styles.bar}
-      accessibilityRole="progressbar"
-      accessibilityValue={{ min: 0, max: 100, now: pct }}
-    >
-      <View style={[styles.barFill, { width: `${pct}%` }]} />
+    <View style={styles.progress}>
+      <View style={styles.progressHead}>
+        <Text style={styles.progressLabel}>{label}</Text>
+        <Text style={styles.progressText}>{text}</Text>
+      </View>
+      <View
+        style={styles.bar}
+        accessibilityRole="progressbar"
+        accessibilityLabel={label}
+        accessibilityValue={{ min: 0, max: 100, now: pct }}
+      >
+        <View style={[styles.barFill, { width: `${pct}%`, backgroundColor: color }]} />
+      </View>
     </View>
   );
 }
@@ -124,6 +151,98 @@ function PlanPaymentForm({ detail, onDone }: { detail: PlanDetail; onDone: () =>
   );
 }
 
+/** Modifica di sedute e prezzo concordato delle righe (RF-PIA-05 CA1, CA3). */
+function LinesEditor({
+  detail,
+  onDone,
+}: {
+  detail: PlanDetail;
+  onDone: (message?: string) => void;
+}) {
+  const [values, setValues] = useState(() =>
+    detail.lines.map((l) => ({
+      id: l.id,
+      name: l.treatmentName,
+      sessions: l.sessionsCount,
+      price: (l.agreedPriceCents / 100).toFixed(2).replace('.', ','),
+      min:
+        (detail.progress.lines.find((x) => x.lineId === l.id)?.done ?? 0) +
+        (detail.progress.lines.find((x) => x.lineId === l.id)?.booked ?? 0),
+    })),
+  );
+  const [applyFuture, setApplyFuture] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  function save() {
+    let repriced = 0;
+    for (const v of values) {
+      const r = runCommand(['treatment_plan', 'appointment', 'payment'], (ctx) =>
+        updatePlanLine(ctx, v.id, {
+          sessionsCount: v.sessions,
+          agreedPriceCents: parseEuro(v.price) ?? -1,
+          applyToFutureUnpaid: applyFuture,
+        }),
+      );
+      if (!r.ok) {
+        setError(r.reason === 'below_used' ? p.belowUsed : it.payments.errors.amount_invalid);
+        return;
+      }
+      repriced += r.repricedSessions;
+    }
+    onDone(p.linesSaved(repriced));
+  }
+
+  return (
+    <View style={styles.inner}>
+      <Heading>{p.editLines}</Heading>
+      {values.map((v, i) => (
+        <View key={v.id} style={styles.editLine}>
+          <Text style={styles.editName}>{v.name}</Text>
+          <Row>
+            <Button
+              label="−"
+              variant="tonal"
+              disabled={v.sessions <= Math.max(1, v.min)}
+              onPress={() =>
+                setValues((vs) =>
+                  vs.map((x, j) => (j === i ? { ...x, sessions: x.sessions - 1 } : x)),
+                )
+              }
+            />
+            <Text style={styles.editCount}>{v.sessions}</Text>
+            <Button
+              label="+"
+              variant="tonal"
+              onPress={() =>
+                setValues((vs) =>
+                  vs.map((x, j) => (j === i ? { ...x, sessions: x.sessions + 1 } : x)),
+                )
+              }
+            />
+          </Row>
+          <Body small muted>
+            {p.minUsed(v.min)}
+          </Body>
+          <Field
+            label={p.unitPrice}
+            value={v.price}
+            keyboardType="decimal-pad"
+            onChangeText={(price) =>
+              setValues((vs) => vs.map((x, j) => (j === i ? { ...x, price } : x)))
+            }
+          />
+        </View>
+      ))}
+      <SwitchRow label={p.applyFuture} value={applyFuture} onChange={setApplyFuture} />
+      {error ? <ErrorText>{error}</ErrorText> : null}
+      <Row>
+        <Button label={p.save} onPress={save} />
+        <Button label={p.cancel} variant="text" onPress={() => onDone()} />
+      </Row>
+    </View>
+  );
+}
+
 function PlanCard({
   detail,
   onRenewed,
@@ -131,36 +250,75 @@ function PlanCard({
   detail: PlanDetail;
   onRenewed: (planId: string) => void;
 }) {
-  const [mode, setMode] = useState<'view' | 'generate' | 'pay' | 'add' | 'renew'>('view');
+  const [mode, setMode] = useState<
+    'view' | 'generate' | 'pay' | 'add' | 'renew' | 'edit' | 'history'
+  >('view');
   const [renewFrom, setRenewFrom] = useState(formatItalianDate(instantToLocalDate(new Date())));
   const [message, setMessage] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
   const { plan, progress, lines } = detail;
   const active = plan.status === 'active';
+  function close(how: 'completed' | 'interrupted') {
+    const r = runCommand(['treatment_plan', 'appointment', 'payment'], (ctx) =>
+      closePlan(ctx, plan.id, how),
+    );
+    if (r.ok)
+      setMessage(p.closed(r.creditCents > 0 ? p.creditLeft(formatEuro(r.creditCents)) : ''));
+  }
   const advanceLabel = plan.paymentMode === 'installments' ? p.recordInstallment : p.recordAdvance;
 
   return (
-    <Card>
+    <Card outline>
       <View style={styles.header}>
         <Text style={styles.title}>{plan.title}</Text>
-        <Text style={styles.badge}>
-          {p.status[plan.status]} · {p.modes[plan.paymentMode]}
+        <Text style={[styles.badge, !active && styles.badgeClosed]}>{p.status[plan.status]}</Text>
+        <Text style={styles.meta}>
+          {p.meta(
+            formatLocalDateShort(plan.startOn),
+            plan.weeklyFrequency,
+            p.modes[plan.paymentMode],
+          )}
         </Text>
       </View>
-      <Body small>{p.progressSessions(progress.done, progress.total)}</Body>
-      <Bar value={progress.done} total={progress.total} />
-      <Body small>
-        {p.progressMoney(formatEuro(detail.paidCents), formatEuro(detail.totalCents))}
-      </Body>
-      <Bar value={detail.paidCents} total={detail.totalCents} />
-      {lines.map((l) => {
-        const lp = progress.lines.find((x) => x.lineId === l.id);
-        return (
-          <Body key={l.id} small muted>
-            {l.treatmentName}: {lp?.done ?? 0}/{l.sessionsCount} · {p.booked(lp?.booked ?? 0)} ·{' '}
-            {p.toBook(lp?.toBook ?? 0)} · {formatEuro(l.agreedPriceCents)}
-          </Body>
-        );
-      })}
+      <View>
+        {lines.map((l) => {
+          const lp = progress.lines.find((x) => x.lineId === l.id);
+          return (
+            <View key={l.id} style={styles.line}>
+              <View style={[styles.swatch, { backgroundColor: serviceColor(l.color).bg }]} />
+              <View style={styles.lineName}>
+                <Text style={styles.lineStrong}>{l.treatmentName}</Text>
+                <Text style={styles.lineSub}>
+                  {p.lineStatus(lp?.done ?? 0, l.sessionsCount)} · {p.booked(lp?.booked ?? 0)}
+                  {lp?.toBook ? ` · ${p.toBook(lp.toBook)}` : ''}
+                </Text>
+              </View>
+              <Text style={styles.lineSub}>
+                {l.sessionsCount} × {formatEuro(l.agreedPriceCents)}
+              </Text>
+              <Text style={styles.lineTotal}>
+                {formatEuro(l.sessionsCount * l.agreedPriceCents)}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+      <View style={styles.progressRow}>
+        <Progress
+          label={p.done}
+          text={p.doneOf(progress.done, progress.total)}
+          value={progress.done}
+          total={progress.total}
+          color={colors.primary}
+        />
+        <Progress
+          label={p.paid}
+          text={`${formatEuro(detail.paidCents)} di ${formatEuro(detail.totalCents)}`}
+          value={detail.paidCents}
+          total={detail.totalCents}
+          color={colors.primaryBright}
+        />
+      </View>
       {progress.completed ? (
         <Body small>{p.completedHint}</Body>
       ) : progress.fullyBooked ? (
@@ -211,6 +369,39 @@ function PlanCard({
             }}
             onCancel={() => setMode('view')}
           />
+        </View>
+      ) : mode === 'edit' ? (
+        <LinesEditor
+          detail={detail}
+          onDone={(msg) => {
+            setMode('view');
+            if (msg) setMessage(msg);
+          }}
+        />
+      ) : mode === 'history' ? (
+        <View style={styles.inner}>
+          <Heading>{p.history}</Heading>
+          {planChanges(appContext(), plan.id).map((ch) => (
+            <Body key={ch.id} small muted>
+              {p.historyRow(
+                formatLocalDateShort(instantToLocalDate(ch.changedAt)),
+                `${lines.find((l) => l.id === ch.planLineId)?.treatmentName ?? ''} ${p.fields[ch.field] ?? ch.field}`.trim(),
+                ch.field === 'agreed_price_cents'
+                  ? formatEuro(Number(ch.oldValue))
+                  : ch.field === 'status'
+                    ? p.status[ch.oldValue as 'active']
+                    : (ch.oldValue ?? ''),
+                ch.field === 'agreed_price_cents'
+                  ? formatEuro(Number(ch.newValue))
+                  : ch.field === 'status'
+                    ? p.status[ch.newValue as 'active']
+                    : (ch.newValue ?? ''),
+              )}
+            </Body>
+          ))}
+          <Row>
+            <Button label={it.calendar.close} variant="text" onPress={() => setMode('view')} />
+          </Row>
         </View>
       ) : mode === 'add' ? (
         <View style={styles.inner}>
@@ -285,6 +476,22 @@ function PlanCard({
           ) : null}
           <Button label={advanceLabel} variant="secondary" onPress={() => setMode('pay')} />
           <Button
+            label={more ? p.less : p.more}
+            icon={
+              <MaterialIcons
+                name={more ? 'expand-less' : 'expand-more'}
+                size={20}
+                color={colors.primary}
+              />
+            }
+            variant="text"
+            onPress={() => setMore((v) => !v)}
+          />
+        </Row>
+      )}
+      {mode === 'view' && more ? (
+        <View style={styles.moreRow}>
+          <Button
             label={p.addSessions}
             variant="text"
             onPress={() => {
@@ -293,8 +500,35 @@ function PlanCard({
             }}
           />
           <Button label={p.renew} variant="text" onPress={() => setMode('renew')} />
-        </Row>
-      )}
+          {active ? (
+            <Button label={p.editLines} variant="text" onPress={() => setMode('edit')} />
+          ) : null}
+          <Button label={p.history} variant="text" onPress={() => setMode('history')} />
+          {active ? (
+            <>
+              <ConfirmButton
+                label={p.complete}
+                confirmLabel={p.completeConfirm}
+                variant="secondary"
+                onConfirm={() => close('completed')}
+              />
+              <ConfirmButton
+                label={p.interrupt}
+                confirmLabel={p.interruptConfirm(futureSessionsOfPlan(appContext(), plan.id))}
+                onConfirm={() => close('interrupted')}
+              />
+            </>
+          ) : (
+            <Button
+              label={p.reopen}
+              variant="secondary"
+              onPress={() =>
+                runCommand(['treatment_plan', 'payment'], (ctx) => reopenPlan(ctx, plan.id))
+              }
+            />
+          )}
+        </View>
+      ) : null}
     </Card>
   );
 }
@@ -311,7 +545,7 @@ export function PlansTab({ patientId }: { patientId: string }) {
 
   if (creating)
     return (
-      <Card>
+      <Card outline>
         <Heading>{p.new}</Heading>
         <PlanForm
           patientId={patientId}
@@ -327,7 +561,7 @@ export function PlansTab({ patientId }: { patientId: string }) {
   return (
     <>
       {generating ? (
-        <Card>
+        <Card outline>
           <Heading>
             {p.genTitle} · {generating.plan.title}
           </Heading>
@@ -341,14 +575,15 @@ export function PlansTab({ patientId }: { patientId: string }) {
           />
         </Card>
       ) : null}
-      <Row>
-        <Button label={p.new} variant="tonal" onPress={() => setCreating(true)} />
-      </Row>
-      {plans.length === 0 ? (
-        <Card>
-          <Body muted>{p.none}</Body>
-        </Card>
-      ) : null}
+      <View style={styles.top}>
+        <Text style={styles.intro}>{plans.length ? p.intro : p.none}</Text>
+        <Button
+          label={p.new}
+          icon={<MaterialIcons name="add" size={20} color={colors.primary} />}
+          variant="tonal"
+          onPress={() => setCreating(true)}
+        />
+      </View>
       {plans.map((d) => (
         <PlanCard key={d.plan.id} detail={d} onRenewed={(id) => setGenerateFor(id)} />
       ))}
@@ -358,11 +593,24 @@ export function PlansTab({ patientId }: { patientId: string }) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },
-  title: { flex: 1, fontFamily: fontFamily.semibold, fontSize: font.heading, color: colors.text },
+  top: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  intro: {
+    flexShrink: 1,
+    fontFamily: fontFamily.regular,
+    fontSize: font.label,
+    color: colors.textMuted,
+  },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  title: { flexShrink: 1, fontFamily: fontFamily.bold, fontSize: 16, color: colors.text },
   badge: {
-    fontFamily: fontFamily.medium,
-    fontSize: font.small,
+    fontFamily: fontFamily.semibold,
+    fontSize: 12,
     color: colors.primary,
     backgroundColor: colors.primaryContainer,
     borderRadius: radius.chip,
@@ -370,8 +618,42 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     overflow: 'hidden',
   },
-  bar: { height: 8, borderRadius: 4, backgroundColor: colors.divider, overflow: 'hidden' },
-  barFill: { height: '100%', backgroundColor: colors.primary },
+  badgeClosed: {
+    color: colors.status.scheduled.fg,
+    backgroundColor: colors.status.scheduled.bg,
+  },
+  meta: {
+    marginLeft: 'auto',
+    fontFamily: fontFamily.regular,
+    fontSize: font.small,
+    color: colors.textMuted,
+  },
+  line: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 9,
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
+  },
+  swatch: { width: 12, height: 12, borderRadius: 4 },
+  lineName: { flex: 1, minWidth: 0 },
+  lineStrong: { fontFamily: fontFamily.semibold, fontSize: font.label, color: colors.text },
+  lineSub: { fontFamily: fontFamily.regular, fontSize: font.small, color: colors.textMuted },
+  lineTotal: {
+    minWidth: 76,
+    textAlign: 'right',
+    fontFamily: fontFamily.semibold,
+    fontSize: font.label,
+    color: colors.text,
+  },
+  progressRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
+  progress: { flexGrow: 1, flexBasis: 220, gap: 6 },
+  progressHead: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  progressLabel: { fontFamily: fontFamily.regular, fontSize: 13, color: colors.textMuted },
+  progressText: { fontFamily: fontFamily.semibold, fontSize: 13, color: colors.text },
+  bar: { height: 8, borderRadius: 4, backgroundColor: '#E8F0FE', overflow: 'hidden' },
+  barFill: { height: '100%', borderRadius: 4 },
   section: {
     marginTop: spacing.xs,
     fontFamily: fontFamily.medium,
@@ -379,6 +661,24 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
   },
   payment: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  moreRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: 8,
+    borderRadius: 16,
+    backgroundColor: colors.background,
+  },
+  editLine: { gap: spacing.xs },
+  editName: { fontFamily: fontFamily.semibold, fontSize: font.body, color: colors.text },
+  editCount: {
+    minWidth: 40,
+    textAlign: 'center',
+    fontFamily: fontFamily.semibold,
+    fontSize: font.heading,
+    color: colors.text,
+  },
   inner: {
     gap: spacing.sm,
     marginTop: spacing.sm,

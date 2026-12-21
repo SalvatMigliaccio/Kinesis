@@ -76,11 +76,30 @@ describe('elenco da incassare', () => {
   });
 
   it('nessuna riga: tutto a zero', () => {
-    expect(groupToCollect([], now)).toEqual({
+    expect(groupToCollect([], now, [])).toEqual({
       patients: [],
       totalCents: 0,
       pastCents: 0,
       futureCents: 0,
     });
+  });
+
+  it('percorsi anticipati e a rate: una riga per percorso, scaduto come arretrato', () => {
+    const s = groupToCollect([], now, [
+      {
+        patientId: 'p9',
+        firstName: 'Anna',
+        lastName: 'Verdi',
+        phoneE164: null,
+        planId: 'pl1',
+        title: 'Lombalgia',
+        openCents: 18000,
+        overdueCents: 9000,
+      },
+    ]);
+    expect(s).toMatchObject({ totalCents: 18000, pastCents: 9000, futureCents: 9000 });
+    expect(s.patients[0]?.plans).toEqual([
+      { planId: 'pl1', title: 'Lombalgia', openCents: 18000, overdueCents: 9000 },
+    ]);
   });
 });

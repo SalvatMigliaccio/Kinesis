@@ -29,6 +29,7 @@ import {
   setAllocationAmount,
 } from '../data/repositories/payments';
 import {
+  getPlan,
   insertPlanChange,
   planIdsOfItems,
   planLineOwner,
@@ -44,9 +45,14 @@ import { reconcilePlan } from './plans';
  * aumenta (la seduta "conta" sempre, RF-PIA-04 CA3 e RF-PIA-05 CA1, registrando la modifica), poi
  * si riconciliano i pagamenti del percorso (ordine di copertura, voci eliminate).
  */
+function planLineOwnerPlanStatus(ctx: AppContext, planId: string) {
+  return getPlan(ctx.db, planId)?.status;
+}
+
 function reconcilePlans(ctx: AppContext, planIds: readonly string[]): void {
   const now = ctx.now().toISOString();
   for (const planId of new Set(planIds)) {
+    if (planLineOwnerPlanStatus(ctx, planId) !== 'active') continue;
     const lines = planLines(ctx.db, planId);
     const used = usedByLine(
       ctx.db,

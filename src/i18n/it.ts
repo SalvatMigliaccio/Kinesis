@@ -57,6 +57,35 @@ export const it = {
     counts: (patients: number, treatments: number) =>
       `${patients} ${patients === 1 ? 'paziente attivo' : 'pazienti attivi'} · ${treatments} ${treatments === 1 ? 'prestazione' : 'prestazioni'}`,
     goTo: 'Vai a',
+    todaySummary: (total: number, left: number) =>
+      total === 0
+        ? 'Oggi non hai appuntamenti.'
+        : `Oggi hai ${total} ${total === 1 ? 'appuntamento' : 'appuntamenti'}, ${left} ancora da svolgere.`,
+    searchPatient: 'Cerca un paziente…',
+    nextLabel: 'Prossimo appuntamento',
+    inMinutes: (m: number) =>
+      m <= 0 ? 'adesso' : m < 60 ? `tra ${m} minuti` : `tra ${Math.floor(m / 60)} h ${m % 60} min`,
+    onDay: (day: string) => day,
+    sessionOf: (n: number, of: number) => `seduta ${n} di ${of}`,
+    noNextTitle: 'Nessun appuntamento in programma',
+    noNextBody: 'Tocca un orario nel calendario o crea un nuovo appuntamento.',
+    reminder: 'Promemoria WhatsApp',
+    openPatient: 'Apri scheda paziente',
+    openCalendar: 'Apri calendario →',
+    status: {
+      next: 'Prossimo',
+      paid: 'Pagato',
+      toCollect: 'Da incassare',
+      scheduled: 'Programmato',
+      done: 'Svolto',
+    },
+    monthTitle: (month: string) => `Incassi di ${month}`,
+    vsPrevious: (pct: string, month: string) => `${pct} rispetto a ${month}`,
+    backupLast: 'Ultimo backup',
+    backupNever: 'Mai fatto',
+    backupDays: (date: string, days: number) =>
+      `${date} · ${days === 0 ? 'oggi' : days === 1 ? 'ieri' : `${days} giorni fa`}`,
+    backupNow: 'Scarica backup',
   },
   nav: {
     menu: 'Menu principale',
@@ -83,12 +112,33 @@ export const it = {
     active: (n: number) => `${n} ${n === 1 ? 'attivo' : 'attivi'}`,
     new: 'Nuovo paziente',
     search: 'Cerca per nome, telefono o codice fiscale',
+    searchShort: 'Cerca nome o telefono',
     filters: { active: 'Attivi', archived: 'Archiviati', all: 'Tutti' },
     emptyTitle: 'Nessun paziente',
     emptyBody: 'Aggiungi il primo paziente con "Nuovo paziente".',
     noResults: 'Nessun paziente corrisponde alla ricerca.',
     selectHint: 'Seleziona un paziente dall’elenco oppure creane uno nuovo.',
     since: (date: string) => `Paziente dal ${date}`,
+    history: {
+      title: 'Sedute',
+      date: 'Data',
+      service: 'Prestazione',
+      status: 'Stato',
+      payment: 'Pagamento',
+      amount: 'Importo',
+      openHint: 'Apre la seduta nel calendario',
+      more: (n: number) => `Mostra altre ${n}`,
+    },
+    tiles: {
+      plan: 'Percorso in corso',
+      planValue: (done: number, total: number) => `${done} di ${total} sedute`,
+      noPlan: 'Nessuno',
+      next: 'Prossima seduta',
+      noNext: 'Da fissare',
+      paid: 'Versato',
+      toCollect: 'Da incassare',
+    },
+    notSet: '—',
     archivedBadge: 'Archiviato',
     tabs: {
       appointments: 'Appuntamenti e pagamenti',
@@ -283,6 +333,15 @@ export const it = {
   },
   plans: {
     tab: 'Percorsi',
+    intro: 'Quanti appuntamenti di ogni prestazione, e a che prezzo.',
+    done: 'Appuntamenti svolti',
+    paid: 'Pagato',
+    doneOf: (n: number, total: number) => `${n} di ${total}`,
+    lineStatus: (done: number, total: number) => `${done} di ${total} svolte`,
+    meta: (from: string, freq: number, mode: string) =>
+      `dal ${from} · ${freq}× a settimana · ${mode.toLowerCase()}`,
+    more: 'Altre azioni',
+    less: 'Meno azioni',
     new: 'Nuovo percorso',
     none: 'Nessun percorso per questo paziente.',
     title: 'Nome del percorso',
@@ -365,6 +424,30 @@ export const it = {
     renewFrom: 'Inizio del nuovo ciclo',
     renewConfirm: 'Crea il nuovo ciclo',
     renewed: 'Nuovo ciclo creato.',
+    editLines: 'Modifica righe',
+    applyFuture: 'Applica il nuovo prezzo alle sedute future non ancora pagate',
+    minUsed: (n: number) => `minimo ${n} (già svolte o prenotate)`,
+    linesSaved: (repriced: number) =>
+      repriced > 0
+        ? `Righe aggiornate; nuovo prezzo su ${repriced} sedute future.`
+        : 'Righe aggiornate.',
+    belowUsed: 'Non si può scendere sotto le sedute già svolte o prenotate.',
+    complete: 'Concludi percorso',
+    completeConfirm: 'Conferma: percorso concluso',
+    interrupt: 'Interrompi percorso',
+    interruptConfirm: (n: number) =>
+      n > 0 ? `Conferma: elimina ${n} sedute future e interrompi` : 'Conferma: interrompi',
+    reopen: 'Riapri percorso',
+    closed: (credit: string) => `Percorso chiuso. ${credit}`,
+    creditLeft: (amount: string) => `${amount} versati e non usati sono ora credito del paziente.`,
+    history: 'Storico delle modifiche',
+    historyRow: (date: string, what: string, from: string, to: string) =>
+      `${date} · ${what}: ${from} → ${to}`,
+    fields: {
+      sessions_count: 'sedute',
+      agreed_price_cents: 'prezzo concordato',
+      status: 'stato',
+    } as Record<string, string>,
     genTitle: 'Genera appuntamenti',
     genDays: (n: number) =>
       `Scegli ${n} ${n === 1 ? 'giorno' : 'giorni'} della settimana e l’orario`,
@@ -385,6 +468,26 @@ export const it = {
     paymentsOnPlan: 'Incassi sul percorso',
     deletePayment: 'Elimina',
   },
+  reminders: {
+    title: 'Promemoria',
+    dayTitle: (day: string) => `Promemoria per ${day}`,
+    intro:
+      'Tocca WhatsApp: si apre la chat con il messaggio già scritto e premi tu "Invia". La spunta indica a chi l’hai già aperto.',
+    none: 'Nessun appuntamento programmato.',
+    send: 'WhatsApp',
+    resend: 'Riapri',
+    opened: 'Aperto',
+    noPhone: 'Aggiungi un numero',
+    next: 'Prossimo da inviare',
+    allDone: 'Hai aperto tutti i promemoria.',
+    cannotOpen: 'Impossibile aprire WhatsApp. Testo del messaggio:',
+    homeTitle: 'Promemoria di domani',
+    homeCount: (total: number, left: number) =>
+      total === 0
+        ? 'Nessun appuntamento domani.'
+        : `${total} ${total === 1 ? 'appuntamento' : 'appuntamenti'}, ${left} da inviare.`,
+    open: 'Apri i promemoria',
+  },
   toCollect: {
     title: 'Da incassare',
     intro: 'Sedute con un importo ancora da ricevere, già svolte o prenotate.',
@@ -396,6 +499,9 @@ export const it = {
     daysAgo: (n: number) => (n === 0 ? 'oggi' : n === 1 ? 'ieri' : `${n} giorni fa`),
     record: 'Registra',
     whatsapp: 'WhatsApp',
+    planRow: (title: string) => `Percorso «${title}»: da versare`,
+    planOverdue: (amount: string) => `rate scadute ${amount}`,
+    openPatient: 'Apri',
     reportsSoon: 'I resoconti per settimana, mese, trimestre e anno arrivano più avanti (M7).',
   },
   backup: {

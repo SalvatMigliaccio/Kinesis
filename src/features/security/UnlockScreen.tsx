@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { session, type SessionState } from '../../application/session';
 import { it } from '../../i18n/it';
+import { AppLogo } from '../shared/AppLogo';
 import { Body, Button, ErrorText, Field, Title } from '../../ui/components';
 import { colors, spacing } from '../../ui/theme';
 import { useSession } from './useSession';
@@ -55,6 +56,9 @@ export function UnlockScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.card}>
+        <View style={styles.logoRow}>
+          <AppLogo size={72} />
+        </View>
         <Title>{it.lock.title}</Title>
         <Field
           label={numeric ? it.lock.enterPin : it.lock.enterPassword}
@@ -78,6 +82,7 @@ export function UnlockScreen() {
 }
 
 const styles = StyleSheet.create({
+  logoRow: { alignItems: 'center', marginBottom: 8 },
   container: {
     flex: 1,
     justifyContent: 'center',

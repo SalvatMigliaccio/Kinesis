@@ -4,6 +4,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   appointment,
   appointmentItem,
+  patient,
   payment,
   paymentAllocation,
   planChange,
@@ -230,5 +231,99 @@ export function activePlanLinesOfPatient(db: DbOrTx, patientId: string) {
     .innerJoin(treatmentType, eq(treatmentType.id, planLine.treatmentTypeId))
     .where(and(eq(treatmentPlan.patientId, patientId), eq(treatmentPlan.status, 'active')))
     .orderBy(asc(treatmentPlan.startOn), asc(planLine.position))
+    .all();
+}
+
+/** Annulla le rate con scadenza dopo `today` (chiusura o interruzione, RF-PIA-08 CA2). */
+export function cancelInstallmentsAfter(
+  db: DbOrTx,
+  planId: string,
+  today: string,
+  nowIso: string,
+): number {
+  const rows = db
+    .select({ id: planInstallment.id })
+    .from(planInstallment)
+    .where(
+      and(
+        eq(planInstallment.planId, planId),
+        isNull(planInstallment.cancelledAt),
+        sql`${planInstallment.dueOn} > ${today}`,
+      ),
+    )
+    .all();
+  for (const r of rows)
+    db.update(planInstallment)
+      .set({ cancelledAt: nowIso, updatedAt: nowIso })
+      .where(eq(planInstallment.id, r.id))
+      .run();
+  return rows.length;
+}
+
+/** Voci programmate e future del percorso, con quante voci ha il loro appuntamento. */
+export function futureScheduledPlanItems(db: DbOrTx, planId: string, nowIso: string) {
+  return db
+    .select({
+      itemId: appointmentItem.id,
+      appointmentId: appointment.id,
+      itemsInAppointment: sql<number>`(select count(*) from appointment_item ai where ai.appointment_id = ${appointment.id})`,
+    })
+    .from(appointmentItem)
+    .innerJoin(appointment, eq(appointment.id, appointmentItem.appointmentId))
+    .innerJoin(planLine, eq(planLine.id, appointmentItem.planLineId))
+    .where(
+      and(
+        eq(planLine.planId, planId),
+        eq(appointment.status, 'scheduled'),
+        sql`${appointment.startAt} > ${nowIso}`,
+      ),
+    )
+    .all()
+    .map((r) => ({ ...r, itemsInAppointment: Number(r.itemsInAppointment) }));
+}
+
+export function planHistory(db: DbOrTx, planId: string) {
+  return db
+    .select()
+    .from(planChange)
+    .where(eq(planChange.planId, planId))
+    .orderBy(desc(planChange.changedAt))
+    .all();
+}
+
+/** Percorsi in corso anticipati o a rate di tutti i pazienti, per l'elenco "da incassare". */
+export function activePrepaidPlans(db: DbOrTx) {
+  return db
+    .select({
+      planId: treatmentPlan.id,
+      title: treatmentPlan.title,
+      paymentMode: treatmentPlan.paymentMode,
+      patientId: patient.id,
+      firstName: patient.firstName,
+      lastName: patient.lastName,
+      phoneE164: patient.phoneE164,
+    })
+    .from(treatmentPlan)
+    .innerJoin(patient, eq(patient.id, treatmentPlan.patientId))
+    .where(
+      and(eq(treatmentPlan.status, 'active'), sql`${treatmentPlan.paymentMode} <> 'per_session'`),
+    )
+    .all();
+}
+
+/** Voci future e programmate della riga senza alcun pagamento ripartito (RF-PIA-05 CA3). */
+export function futureUnpaidItemsOfLine(db: DbOrTx, lineId: string, nowIso: string) {
+  return db
+    .select({ itemId: appointmentItem.id })
+    .from(appointmentItem)
+    .innerJoin(appointment, eq(appointment.id, appointmentItem.appointmentId))
+    .where(
+      and(
+        eq(appointmentItem.planLineId, lineId),
+        eq(appointment.status, 'scheduled'),
+        sql`${appointment.startAt} > ${nowIso}`,
+        sql`not exists (select 1 from payment_allocation pa where pa.appointment_item_id = ${appointmentItem.id})`,
+      ),
+    )
     .all();
 }

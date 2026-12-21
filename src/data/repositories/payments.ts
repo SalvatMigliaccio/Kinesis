@@ -1,5 +1,5 @@
 /** Repository dei pagamenti e delle ripartizioni (RF-PAG, RF-SCH-01, RF-REP-04 base). */
-import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 
 import type { PaymentMethod } from '../../domain/payments';
 import {
@@ -184,20 +184,27 @@ export function listPatientPayments(db: DbOrTx, patientId: string): PaymentView[
 
 /** Pagamenti del paziente con una parte non ripartita (credito), per "Usa credito". */
 export function creditSources(db: DbOrTx, patientId: string) {
-  return db
-    .select({
-      paymentId: payment.id,
-      paidOn: payment.paidOn,
-      createdAt: payment.createdAt,
-      freeCents: sql<number>`${payment.amountCents} - coalesce((select sum(pa.amount_cents) from payment_allocation pa where pa.payment_id = "payment"."id"), 0)`,
-    })
-    .from(payment)
-    .where(
-      and(eq(payment.patientId, patientId), isNull(payment.planId), eq(payment.kind, 'payment')),
-    )
-    .all()
-    .map((r) => ({ ...r, freeCents: Number(r.freeCents) }))
-    .filter((r) => r.freeCents > 0);
+  return (
+    db
+      .select({
+        paymentId: payment.id,
+        paidOn: payment.paidOn,
+        createdAt: payment.createdAt,
+        freeCents: sql<number>`${payment.amountCents} - coalesce((select sum(pa.amount_cents) from payment_allocation pa where pa.payment_id = "payment"."id"), 0)`,
+      })
+      .from(payment)
+      // Credito: pagamenti senza percorso, o di un percorso concluso o interrotto (RF-PIA-08 CA2).
+      .where(
+        and(
+          eq(payment.patientId, patientId),
+          eq(payment.kind, 'payment'),
+          sql`(${payment.planId} is null or exists (select 1 from treatment_plan tp where tp.id = ${payment.planId} and tp.status <> 'active'))`,
+        ),
+      )
+      .all()
+      .map((r) => ({ ...r, freeCents: Number(r.freeCents) }))
+      .filter((r) => r.freeCents > 0)
+  );
 }
 
 /** Incassato nel periodo, per data di incasso (criterio di cassa, RF-HOM-01 CA4). */

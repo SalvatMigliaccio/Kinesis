@@ -1,6 +1,6 @@
 /** Dettaglio con azioni rapide (RF-CAL-13): Svolto, Segna pagato, Modifica, Elimina, WhatsApp. */
 import { router } from 'expo-router';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { patientCredit } from '../../application/payments';
 import { itemsPlanInfo } from '../../application/plans';
@@ -9,7 +9,9 @@ import type { AppointmentView } from '../../data/repositories/appointments';
 import { appointmentTotal, durationMinutes, needsUpdate } from '../../domain/appointments';
 import { formatEuro, sum } from '../../domain/money';
 import { paymentStatus, type PaymentStatus } from '../../domain/payments';
+import { reminderText, whatsappLink } from '../../domain/reminders';
 import { serviceColor } from '../../domain/treatments';
+import { openReminder } from '../reminders/RemindersScreen';
 import { displayName, formatPhone } from '../../domain/patients';
 import { formatLocalDateShort, instantToLocalDate, instantToLocalTime } from '../../domain/time';
 import { it } from '../../i18n/it';
@@ -185,11 +187,28 @@ export function AppointmentDetail({
         />
         {phoneDigits ? (
           <Button
-            label={`${a.whatsapp} ${formatPhone(appointment.phoneE164)}`}
+            label={`${appointment.reminderOpenedAt ? '✓ ' : ''}${a.whatsapp} ${formatPhone(appointment.phoneE164)}`}
             variant="text"
-            onPress={() => void Linking.openURL(`https://wa.me/${phoneDigits}`)}
+            onPress={() =>
+              void openReminder(
+                appointment.id,
+                whatsappLink(
+                  appointment.phoneE164,
+                  reminderText(appointment.firstName, appointment.startAt),
+                ),
+                reminderText(appointment.firstName, appointment.startAt),
+              )
+            }
           />
-        ) : null}
+        ) : (
+          <Button
+            label={it.reminders.noPhone}
+            variant="text"
+            onPress={() =>
+              router.navigate({ pathname: '/patients', params: { id: appointment.patientId } })
+            }
+          />
+        )}
       </Row>
 
       <View style={styles.danger}>

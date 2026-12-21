@@ -35,7 +35,9 @@ import {
 } from '../domain/payments';
 import { instantToLocalDate } from '../domain/time';
 import { groupToCollect, type ToCollectSummary } from '../domain/toCollect';
+import { activePrepaidPlans } from '../data/repositories/plans';
 import type { AppContext } from './context';
+import { planDetail } from './plans';
 
 const toOpen = (r: ItemBalanceRow): OpenItem => ({
   itemId: r.itemId,
@@ -245,5 +247,27 @@ export function toCollectList(
   ctx: AppContext,
   period?: { startAt: string; endAt: string },
 ): ToCollectSummary {
-  return groupToCollect(openSessionRows(ctx.db, period?.startAt, period?.endAt), ctx.now());
+  // Percorsi anticipati e a rate: quanto manca al totale, con le rate scadute in evidenza. Con un
+  // periodo contano solo le rate in scadenza nel periodo (CA1b).
+  const planRows = activePrepaidPlans(ctx.db).flatMap((pl) => {
+    const d = planDetail(ctx, pl.planId);
+    if (!d) return [];
+    const startOn = period ? instantToLocalDate(period.startAt) : null;
+    const endOn = period ? instantToLocalDate(period.endAt) : null;
+    const inPeriod = d.installments.filter(
+      (i) => !period || (i.dueOn >= startOn! && i.dueOn < endOn!),
+    );
+    const openCents = period
+      ? sum(inPeriod.map((i) => i.amountCents - i.coveredCents))
+      : Math.max(0, d.totalCents - d.paidCents);
+    const overdueCents = sum(
+      inPeriod.filter((i) => i.state === 'overdue').map((i) => i.amountCents - i.coveredCents),
+    );
+    return [{ ...pl, openCents, overdueCents }];
+  });
+  return groupToCollect(
+    openSessionRows(ctx.db, period?.startAt, period?.endAt),
+    ctx.now(),
+    planRows,
+  );
 }
