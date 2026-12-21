@@ -14,17 +14,7 @@ import { WEEKDAYS_FROM_MONDAY } from '../../domain/calendarDisplay';
 import { HOLIDAYS, holidayDate, type ClosurePeriodError } from '../../domain/closures';
 import { formatLocalDateShort, parseItalianDate } from '../../domain/time';
 import { it } from '../../i18n/it';
-import {
-  Body,
-  Button,
-  Card,
-  Chip,
-  ErrorText,
-  Field,
-  Heading,
-  Row,
-  SwitchRow,
-} from '../../ui/components';
+import { Body, Button, Card, Chip, ErrorText, Field, Heading, Row } from '../../ui/components';
 import { colors, fontFamily, font, spacing } from '../../ui/theme';
 import { DateField } from '../shared/DateField';
 import { useDbQuery } from '../shared/useDbQuery';
@@ -94,20 +84,25 @@ export function ClosuresCard() {
       <Body small muted>
         {c.holidaysHint(year)}
       </Body>
-      {HOLIDAYS.map((h) => (
-        <SwitchRow
-          key={h.id}
-          label={`${h.label} · ${formatLocalDateShort(holidayDate(h.id, year))}`}
-          value={settings.holidays.includes(h.id)}
-          onChange={(on) =>
-            update({
-              holidays: on
-                ? [...settings.holidays, h.id]
-                : settings.holidays.filter((x) => x !== h.id),
-            })
-          }
-        />
-      ))}
+      <Row wrap>
+        {HOLIDAYS.map((h) => {
+          const on = settings.holidays.includes(h.id);
+          return (
+            <Chip
+              key={h.id}
+              label={`${on ? '✓ ' : ''}${h.label} · ${formatLocalDateShort(holidayDate(h.id, year)).replace(/ \d{4}$/, '')}`}
+              selected={on}
+              onPress={() =>
+                update({
+                  holidays: on
+                    ? settings.holidays.filter((x) => x !== h.id)
+                    : [...settings.holidays, h.id],
+                })
+              }
+            />
+          );
+        })}
+      </Row>
 
       <Text style={styles.section}>{c.periods}</Text>
       <Body small muted>

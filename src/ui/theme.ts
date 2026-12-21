@@ -56,9 +56,12 @@ export const fontFamily = {
   bold: 'Inter_700Bold',
 } as const;
 
-export const font = { small: 13, label: 14, body: 15, heading: 20, title: 24, hero: 28 } as const;
+export const font = { small: 13, label: 14, body: 15, heading: 20, title: 26, hero: 28 } as const;
 
 /** Larghezze per il layout responsive (docs/09-architettura.md §11.2). */
 export const breakpoints = { tablet: 600, wide: 900 } as const;
 
 export const SIDEBAR_WIDTH = 240;
+
+/** Spazio in fondo alle pagine quando c'è il pulsante "+" (senza menu laterale). */
+export const FAB_CLEARANCE = 88;

@@ -28,6 +28,7 @@ import { it } from '../../i18n/it';
 import { SearchField } from '../../ui/components';
 import {
   colors,
+  FAB_CLEARANCE,
   fontFamily,
   font,
   MIN_TOUCH,
@@ -185,7 +186,22 @@ function HeroButton({
   );
 }
 
-function DateCard({ now }: { now: Date }) {
+function DateCard({ now, compact }: { now: Date; compact: boolean }) {
+  if (compact)
+    return (
+      <View style={[styles.panel, styles.dateCompact]}>
+        <Text style={[styles.panelTitle, styles.flex]}>
+          {capitalize(fmt(now, { weekday: 'long', day: 'numeric', month: 'long' }))}
+        </Text>
+        <Text style={styles.timeText}>
+          {now.toLocaleTimeString('it-IT', {
+            hour: '2-digit',
+            minute: '2-digit',
+            timeZone: 'Europe/Rome',
+          })}
+        </Text>
+      </View>
+    );
   return (
     <View style={[styles.panel, styles.dateCard]}>
       <Text style={styles.dateWeekday}>{capitalize(fmt(now, { weekday: 'long' }))}</Text>
@@ -224,7 +240,17 @@ function agendaStatus(a: AppointmentView, nextId: string | undefined, now: Date)
   return 'scheduled';
 }
 
-function Agenda({ items, nextId, now }: { items: AppointmentView[]; nextId?: string; now: Date }) {
+function Agenda({
+  items,
+  nextId,
+  now,
+  compact,
+}: {
+  items: AppointmentView[];
+  nextId?: string;
+  now: Date;
+  compact: boolean;
+}) {
   return (
     <Panel
       title={it.agenda.today}
@@ -255,10 +281,12 @@ function Agenda({ items, nextId, now }: { items: AppointmentView[]; nextId?: str
                   {it.treatments.minutes(durationMinutes(a.startAt, a.endAt))}
                 </Text>
               </View>
-              <View style={[styles.chip, { backgroundColor: tone.bg }]}>
-                <Text style={[styles.chipText, { color: tone.fg }]}>{h.status[status]}</Text>
+              <View style={[styles.agendaEnd, compact && styles.agendaEndCompact]}>
+                <View style={[styles.chip, { backgroundColor: tone.bg }]}>
+                  <Text style={[styles.chipText, { color: tone.fg }]}>{h.status[status]}</Text>
+                </View>
+                <Text style={styles.agendaPrice}>{formatEuro(appointmentTotal(a.items))}</Text>
               </View>
-              <Text style={styles.agendaPrice}>{formatEuro(appointmentTotal(a.items))}</Text>
             </Pressable>
           );
         })}
@@ -418,7 +446,7 @@ export function HomeScreen() {
   return (
     <View style={styles.root}>
       <View style={styles.scroll}>
-        <ScrollContainer>
+        <ScrollContainer narrow={!wide}>
           <View style={[styles.header, !twoColumns && styles.headerStacked]}>
             <View style={styles.flex}>
               <Text style={styles.greeting} accessibilityRole="header">
@@ -454,13 +482,18 @@ export function HomeScreen() {
               <NextHero next={next} now={now} />
             </View>
             <View style={twoColumns ? styles.side : undefined}>
-              <DateCard now={now} />
+              <DateCard now={now} compact={!twoColumns} />
             </View>
           </View>
 
           <View style={[styles.row, !twoColumns && styles.column]}>
             <View style={twoColumns ? styles.main : undefined}>
-              <Agenda items={today} {...(next ? { nextId: next.id } : {})} now={now} />
+              <Agenda
+                compact={!twoColumns}
+                items={today}
+                {...(next ? { nextId: next.id } : {})}
+                now={now}
+              />
             </View>
             <View style={[styles.sideStack, twoColumns ? styles.side : undefined]}>
               {incomeCard}
@@ -474,9 +507,12 @@ export function HomeScreen() {
   );
 }
 
-function ScrollContainer({ children }: { children: ReactNode }) {
+function ScrollContainer({ children, narrow }: { children: ReactNode; narrow: boolean }) {
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      contentContainerStyle={[styles.content, narrow && styles.contentNarrow]}
+      keyboardShouldPersistTaps="handled"
+    >
       {children}
     </ScrollView>
   );
@@ -486,6 +522,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
   scroll: { flex: 1 },
   content: { padding: spacing.lg, gap: 20, maxWidth: 1320, width: '100%', alignSelf: 'center' },
+  contentNarrow: { padding: 16, gap: 14, paddingBottom: FAB_CLEARANCE },
   flex: { flex: 1, minWidth: 0 },
   muted: { fontFamily: fontFamily.regular, fontSize: font.body, color: colors.textMuted },
   pressed: { opacity: 0.85 },
@@ -559,6 +596,7 @@ const styles = StyleSheet.create({
   heroButtonText: { fontFamily: fontFamily.semibold, fontSize: font.label },
 
   dateCard: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  dateCompact: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14 },
   dateWeekday: { fontFamily: fontFamily.medium, fontSize: 15, color: colors.textMuted },
   dateDay: {
     fontFamily: fontFamily.bold,
@@ -601,6 +639,8 @@ const styles = StyleSheet.create({
   agendaSub: { fontFamily: fontFamily.regular, fontSize: font.small, color: colors.textMuted },
   chip: { borderRadius: radius.chip, paddingHorizontal: 10, paddingVertical: 4 },
   chipText: { fontFamily: fontFamily.semibold, fontSize: 12 },
+  agendaEnd: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  agendaEndCompact: { flexDirection: 'column-reverse', alignItems: 'flex-end', gap: 3 },
   agendaPrice: {
     minWidth: 64,
     textAlign: 'right',

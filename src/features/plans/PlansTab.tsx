@@ -466,6 +466,7 @@ function PlanCard({
         <Row wrap>
           {active && progress.toBook > 0 ? (
             <Button
+              compact
               label={detail.savedSlots.length ? p.generateNext : p.generate}
               variant="tonal"
               onPress={() => {
@@ -474,8 +475,9 @@ function PlanCard({
               }}
             />
           ) : null}
-          <Button label={advanceLabel} variant="secondary" onPress={() => setMode('pay')} />
+          <Button compact label={advanceLabel} variant="secondary" onPress={() => setMode('pay')} />
           <Button
+            compact
             label={more ? p.less : p.more}
             icon={
               <MaterialIcons
@@ -492,6 +494,7 @@ function PlanCard({
       {mode === 'view' && more ? (
         <View style={styles.moreRow}>
           <Button
+            compact
             label={p.addSessions}
             variant="text"
             onPress={() => {
@@ -499,11 +502,11 @@ function PlanCard({
               setMode('add');
             }}
           />
-          <Button label={p.renew} variant="text" onPress={() => setMode('renew')} />
+          <Button compact label={p.renew} variant="text" onPress={() => setMode('renew')} />
           {active ? (
-            <Button label={p.editLines} variant="text" onPress={() => setMode('edit')} />
+            <Button compact label={p.editLines} variant="text" onPress={() => setMode('edit')} />
           ) : null}
-          <Button label={p.history} variant="text" onPress={() => setMode('history')} />
+          <Button compact label={p.history} variant="text" onPress={() => setMode('history')} />
           {active ? (
             <>
               <ConfirmButton
@@ -520,6 +523,7 @@ function PlanCard({
             </>
           ) : (
             <Button
+              compact
               label={p.reopen}
               variant="secondary"
               onPress={() =>

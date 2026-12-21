@@ -44,13 +44,14 @@ import {
 } from '../../application/payments';
 import { formatLocalDateShort, instantToLocalDate, instantToLocalTime } from '../../domain/time';
 import { it } from '../../i18n/it';
-import { Chip, ConfirmButton } from '../../ui/components';
+import { ConfirmButton, IconButton, Segmented } from '../../ui/components';
 import { colors, fontFamily, font, MIN_TOUCH, spacing } from '../../ui/theme';
 import { DatePickerGrid } from '../shared/DatePickerGrid';
 import { PaymentForm } from '../payments/PaymentForm';
 import { SidePanel } from '../shared/SidePanel';
 import { Toast, useToast } from '../shared/Toast';
 import { useDbQuery } from '../shared/useDbQuery';
+import { useLayout } from '../shared/useLayout';
 import {
   AppointmentBlock,
   type AppointmentEvent,
@@ -74,13 +75,14 @@ const toLocalDate = (d: Date) =>
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-function titleFor(mode: CalendarView, date: Date): string {
-  if (mode === 'day') return format(date, 'EEEE d MMMM yyyy', { locale: itLocale });
+function titleFor(mode: CalendarView, date: Date, short: boolean): string {
+  if (mode === 'day')
+    return format(date, short ? 'EEE d MMM yyyy' : 'EEEE d MMMM yyyy', { locale: itLocale });
   if (mode === 'month') return format(date, 'MMMM yyyy', { locale: itLocale });
   const from = startOfWeek(date, { weekStartsOn: 1 });
   const to = endOfWeek(date, { weekStartsOn: 1 });
   return from.getMonth() === to.getMonth()
-    ? `${format(from, 'd')}–${format(to, 'd MMMM yyyy', { locale: itLocale })}`
+    ? `${format(from, 'd')}–${format(to, short ? 'd MMM yyyy' : 'd MMMM yyyy', { locale: itLocale })}`
     : `${format(from, 'd MMM', { locale: itLocale })} – ${format(to, 'd MMM yyyy', { locale: itLocale })}`;
 }
 
@@ -97,7 +99,12 @@ function dayRange(date: Date): [string, string] {
 
 export function CalendarScreen() {
   const c = it.calendar;
-  const params = useLocalSearchParams<{ new?: string }>();
+  const { tablet } = useLayout();
+  const params = useLocalSearchParams<{
+    new?: string;
+    appointment?: string;
+    open?: string;
+  }>();
   const [mode, setModeState] = useState<CalendarView>(() => getCalendarView(appContext()));
   const [date, setDate] = useState(() => new Date());
   const [panel, setPanel] = useState<Panel>(null);
@@ -126,6 +133,16 @@ export function CalendarScreen() {
   if (params.new && params.new !== handledNew) {
     setHandledNew(params.new);
     setPanel({ kind: 'new', start: roundUpToStep(new Date(), gridStep) });
+  }
+  // Seduta aperta da un'altra schermata (storico del paziente): si va al suo giorno.
+  const [handledOpen, setHandledOpen] = useState<string | undefined>();
+  if (params.open && params.appointment && params.open !== handledOpen) {
+    setHandledOpen(params.open);
+    const target = getAppointmentView(appContext().db, params.appointment);
+    if (target) {
+      setDate(new Date(target.startAt));
+      setPanel({ kind: 'detail', id: target.id });
+    }
   }
 
   // Finestra caricata: il mese visibile con una settimana di margine (copre anche giorno e settimana).
@@ -168,6 +185,7 @@ export function CalendarScreen() {
       status: v.status,
       late: needsUpdate(v.status, v.endAt, now),
       itemCount: v.items.length,
+      narrow: !tablet && mode === 'week',
       // Da incassare (icona €): seduta svolta o passata con un residuo (RF-CAL-12 CA1).
       toCollect:
         (v.status === 'done' || Date.parse(v.endAt) <= now.getTime()) &&
@@ -178,7 +196,7 @@ export function CalendarScreen() {
       draggable: v.status === 'scheduled',
       durationEditable: v.status === 'scheduled',
     }));
-  }, [views]);
+  }, [views, tablet, mode]);
 
   const [dayFrom, dayTo] = dayRange(date);
   const pastCount = useDbQuery(
@@ -269,107 +287,125 @@ export function CalendarScreen() {
 
   return (
     <View style={styles.root}>
-      <View style={styles.toolbar}>
-        <View style={styles.nav}>
-          <IconButton
-            icon="chevron-left"
-            label={c.previous}
-            onPress={() => setDate(step(mode, date, -1))}
+      <View style={[styles.body, !tablet && styles.bodyNarrow]}>
+        <View style={styles.toolbar}>
+          <View style={styles.nav}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setDate(new Date())}
+              hitSlop={4}
+              style={({ pressed }) => [styles.today, pressed && styles.todayPressed]}
+            >
+              <Text style={styles.todayText}>{c.today}</Text>
+            </Pressable>
+            <IconButton
+              icon="chevron-left"
+              label={c.previous}
+              onPress={() => setDate(step(mode, date, -1))}
+            />
+            <IconButton
+              icon="chevron-right"
+              label={c.next}
+              onPress={() => setDate(step(mode, date, 1))}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={c.pickDate}
+              onPress={() => setPanel({ kind: 'date' })}
+              style={styles.titleButton}
+            >
+              <Text
+                style={[styles.title, !tablet && styles.titleSmall]}
+                accessibilityRole="header"
+                numberOfLines={1}
+              >
+                {capitalize(titleFor(mode, date, !tablet))}
+              </Text>
+              <MaterialIcons name="arrow-drop-down" size={24} color={colors.textSecondary} />
+            </Pressable>
+          </View>
+          <Segmented
+            options={(['day', 'week', 'month'] as const).map((m) => ({
+              value: m,
+              label: c.views[m],
+            }))}
+            value={mode}
+            onChange={setMode}
           />
-          <Chip label={c.today} onPress={() => setDate(new Date())} />
-          <IconButton
-            icon="chevron-right"
-            label={c.next}
-            onPress={() => setDate(step(mode, date, 1))}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={c.pickDate}
-            onPress={() => setPanel({ kind: 'date' })}
-            style={styles.titleButton}
-          >
-            <Text style={styles.title} accessibilityRole="header" numberOfLines={1}>
-              {capitalize(titleFor(mode, date))}
+        </View>
+        {visibleClosures.length ? (
+          <View style={styles.closedBanner} accessibilityRole="text">
+            <MaterialIcons name="event-busy" size={16} color={colors.textSecondary} />
+            <Text style={styles.closedText}>
+              {visibleClosures
+                .map(({ d, reason }) =>
+                  mode === 'day'
+                    ? c.closedDayLabel(reason!.label)
+                    : `${capitalize(format(d, 'EEE d', { locale: itLocale }))}: ${reason!.label}`,
+                )
+                .join('  ·  ')}
             </Text>
-            <MaterialIcons name="arrow-drop-down" size={24} color={colors.textSecondary} />
-          </Pressable>
-        </View>
-        <View style={styles.nav}>
-          {(['day', 'week', 'month'] as const).map((m) => (
-            <Chip key={m} label={c.views[m]} selected={mode === m} onPress={() => setMode(m)} />
-          ))}
-        </View>
-      </View>
-      {visibleClosures.length ? (
-        <View style={styles.closedBanner} accessibilityRole="text">
-          <Text style={styles.closedText}>
-            {visibleClosures
-              .map(({ d, reason }) =>
-                mode === 'day'
-                  ? c.closedDayLabel(reason!.label)
-                  : `${format(d, 'EEE d', { locale: itLocale })}: ${reason!.label}`,
-              )
-              .join(' · ')}
-          </Text>
-        </View>
-      ) : null}
-      {mode === 'day' && pastCount > 0 ? (
-        <View style={styles.markPast}>
-          <ConfirmButton
-            label={c.markPast(pastCount)}
-            confirmLabel={c.markPastConfirm(pastCount)}
-            variant="tonal"
-            onConfirm={() => {
-              const n = runCommand(['appointment'], (ctx) => markPastAsDone(ctx, dayFrom, dayTo));
-              show({ text: c.markedPast(n) });
+          </View>
+        ) : null}
+        {mode === 'day' && pastCount > 0 ? (
+          <View style={styles.markPast}>
+            <ConfirmButton
+              label={c.markPast(pastCount)}
+              confirmLabel={c.markPastConfirm(pastCount)}
+              variant="tonal"
+              onConfirm={() => {
+                const n = runCommand(['appointment'], (ctx) => markPastAsDone(ctx, dayFrom, dayTo));
+                show({ text: c.markedPast(n) });
+              }}
+            />
+          </View>
+        ) : null}
+
+        <View style={styles.calendar}>
+          <Calendar<AppointmentEventData>
+            mode={mode}
+            date={date}
+            events={events}
+            weekStartsOn={1}
+            locale={itLocale}
+            dragStepMinutes={gridStep}
+            timeslots={timeslotsFor(gridStep)}
+            hiddenDays={mode === 'week' ? display.hiddenDays : []}
+            businessHours={(d) =>
+              closed.has(toLocalDate(d)) ? null : { start: display.startHour, end: display.endHour }
+            }
+            calendarCellStyle={(d) => (closed.has(toLocalDate(d)) ? styles.closedCell : undefined)}
+            scrollOffsetMinutes={scrollOffset}
+            getEventId={(e) => e.id}
+            renderEvent={AppointmentBlock}
+            showDragHandle
+            showTitle={false}
+            hourHeight={HOUR_HEIGHT}
+            eventGap={3}
+            theme={CALENDAR_THEME}
+            onChangeDate={(d) => setDate(d)}
+            onDragEvent={onDragEvent}
+            onPressEvent={(e) => setPanel({ kind: 'detail', id: e.id })}
+            onPressCell={(d) => {
+              if (mode === 'month') {
+                setDate(d);
+                setMode('day');
+              } else setPanel({ kind: 'new', start: floorToStep(d, gridStep) });
+            }}
+            onLongPressDay={(d) =>
+              // Tocco prolungato su un giorno del mese: nuovo appuntamento all'inizio della fascia.
+              setPanel({
+                kind: 'new',
+                start: new Date(d.getFullYear(), d.getMonth(), d.getDate(), display.startHour),
+              })
+            }
+            onPressDay={(d) => {
+              setDate(d);
+              setMode('day');
             }}
           />
         </View>
-      ) : null}
-
-      <View style={styles.calendar}>
-        <Calendar<AppointmentEventData>
-          mode={mode}
-          date={date}
-          events={events}
-          weekStartsOn={1}
-          locale={itLocale}
-          dragStepMinutes={gridStep}
-          timeslots={timeslotsFor(gridStep)}
-          hiddenDays={mode === 'week' ? display.hiddenDays : []}
-          businessHours={(d) =>
-            closed.has(toLocalDate(d)) ? null : { start: display.startHour, end: display.endHour }
-          }
-          calendarCellStyle={(d) => (closed.has(toLocalDate(d)) ? styles.closedCell : undefined)}
-          scrollOffsetMinutes={scrollOffset}
-          getEventId={(e) => e.id}
-          renderEvent={AppointmentBlock}
-          showDragHandle
-          showTitle={false}
-          theme={{ colors: { todayBackground: colors.primary, nowIndicator: colors.nowLine } }}
-          onChangeDate={(d) => setDate(d)}
-          onDragEvent={onDragEvent}
-          onPressEvent={(e) => setPanel({ kind: 'detail', id: e.id })}
-          onPressCell={(d) => {
-            if (mode === 'month') {
-              setDate(d);
-              setMode('day');
-            } else setPanel({ kind: 'new', start: floorToStep(d, gridStep) });
-          }}
-          onLongPressDay={(d) =>
-            // Tocco prolungato su un giorno del mese: nuovo appuntamento all'inizio della fascia.
-            setPanel({
-              kind: 'new',
-              start: new Date(d.getFullYear(), d.getMonth(), d.getDate(), display.startHour),
-            })
-          }
-          onPressDay={(d) => {
-            setDate(d);
-            setMode('day');
-          }}
-        />
       </View>
-
       {panel ? (
         <SidePanel title={panelTitle} onClose={() => setPanel(null)}>
           {panel.kind === 'date' ? (
@@ -436,69 +472,96 @@ export function CalendarScreen() {
   );
 }
 
-function IconButton({
-  icon,
-  label,
-  onPress,
-}: {
-  icon: 'chevron-left' | 'chevron-right';
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={styles.iconButton}
-    >
-      <MaterialIcons name={icon} size={26} color={colors.textSecondary} />
-    </Pressable>
-  );
-}
+/** Un'ora alta abbastanza da mostrare nome e prestazione anche in una seduta da 45 minuti. */
+const HOUR_HEIGHT = 64;
+
+const CALENDAR_THEME = {
+  colors: {
+    todayBackground: colors.primary,
+    nowIndicator: colors.nowLine,
+    gridLine: '#E8EAED',
+    text: colors.text,
+    textMuted: colors.textMuted,
+    weekendBackground: 'transparent',
+  },
+  text: {
+    dayNumber: { fontFamily: fontFamily.semibold, fontSize: 18 },
+    columnHeaderWeekday: {
+      fontFamily: fontFamily.semibold,
+      fontSize: 11,
+      letterSpacing: 0.7,
+      textTransform: 'uppercase',
+    },
+    weekday: {
+      fontFamily: fontFamily.semibold,
+      fontSize: 11,
+      letterSpacing: 0.7,
+      textTransform: 'uppercase',
+      color: colors.textMuted,
+    },
+    dateCell: { fontFamily: fontFamily.medium, fontSize: 13 },
+    hourLabel: { fontFamily: fontFamily.regular, fontSize: 11 },
+    more: { fontFamily: fontFamily.medium, fontSize: 11 },
+  },
+  containers: { weekdayHeader: { paddingVertical: 8 } },
+} as const;
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.surface },
+  root: { flex: 1, backgroundColor: colors.background },
+  body: { flex: 1, gap: 12, paddingHorizontal: spacing.lg, paddingTop: 16, paddingBottom: 20 },
+  bodyNarrow: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 12 },
   toolbar: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.divider,
   },
-  nav: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 1 },
+  nav: { flexDirection: 'row', alignItems: 'center', flexShrink: 1 },
+  today: {
+    height: 40,
+    paddingHorizontal: 18,
+    marginRight: 4,
+    justifyContent: 'center',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  todayPressed: { backgroundColor: colors.primaryContainer },
+  todayText: { fontFamily: fontFamily.semibold, fontSize: font.label, color: colors.text },
   titleButton: {
     flexDirection: 'row',
     alignItems: 'center',
     flexShrink: 1,
     minHeight: MIN_TOUCH,
-    marginLeft: spacing.sm,
+    marginLeft: 4,
   },
   title: {
     flexShrink: 1,
     fontFamily: fontFamily.semibold,
-    fontSize: font.heading,
+    fontSize: 22,
+    letterSpacing: -0.2,
     color: colors.text,
   },
-  iconButton: {
-    width: MIN_TOUCH,
-    height: MIN_TOUCH,
-    alignItems: 'center',
-    justifyContent: 'center',
+  titleSmall: { fontSize: 17 },
+  markPast: { alignItems: 'flex-start' },
+  calendar: {
+    flex: 1,
+    borderRadius: 20,
+    overflow: 'hidden',
+    backgroundColor: colors.surface,
   },
-  markPast: { paddingHorizontal: spacing.md, paddingTop: spacing.sm },
-  calendar: { flex: 1 },
-  closedCell: { backgroundColor: '#ECEFF3' },
+  closedCell: { backgroundColor: '#F1F3F5' },
   closedBanner: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    backgroundColor: '#ECEFF3',
-    borderBottomWidth: 1,
-    borderBottomColor: colors.divider,
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: '#E3E8EF',
   },
   closedText: { fontFamily: fontFamily.medium, fontSize: font.small, color: colors.textSecondary },
 });

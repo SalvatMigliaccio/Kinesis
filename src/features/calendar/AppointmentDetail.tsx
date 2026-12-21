@@ -1,6 +1,7 @@
 /** Dettaglio con azioni rapide (RF-CAL-13): Svolto, Segna pagato, Modifica, Elimina, WhatsApp. */
+import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { patientCredit } from '../../application/payments';
 import { itemsPlanInfo } from '../../application/plans';
@@ -12,10 +13,10 @@ import { paymentStatus, type PaymentStatus } from '../../domain/payments';
 import { reminderText, whatsappLink } from '../../domain/reminders';
 import { serviceColor } from '../../domain/treatments';
 import { openReminder } from '../reminders/RemindersScreen';
-import { displayName, formatPhone } from '../../domain/patients';
+import { displayName } from '../../domain/patients';
 import { formatLocalDateShort, instantToLocalDate, instantToLocalTime } from '../../domain/time';
 import { it } from '../../i18n/it';
-import { Body, Button, ConfirmButton, Row, WarningText } from '../../ui/components';
+import { Body, Button, ConfirmButton, Row, WarningText, type IconName } from '../../ui/components';
 import { colors, fontFamily, font, radius, spacing } from '../../ui/theme';
 
 export function StatusBadge({ appointment }: { appointment: AppointmentView }) {
@@ -68,6 +69,22 @@ export function whenLabel(a: { startAt: string; endAt: string }): string {
   )}–${instantToLocalTime(a.endAt)}`;
 }
 
+/** Azione secondaria: icona ed etichetta in una griglia a due colonne. */
+function Action({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}
+    >
+      <MaterialIcons name={icon} size={20} color={colors.primary} />
+      <Text style={styles.actionLabel} numberOfLines={2}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
 export function AppointmentDetail({
   appointment,
   onToggleDone,
@@ -101,6 +118,9 @@ export function AppointmentDetail({
       .map((i) => Math.max(0, i.dueCents - i.paidCents)),
   );
   const paid = pay.paid;
+  const done = appointment.status === 'done';
+  const openPatient = () =>
+    router.navigate({ pathname: '/patients', params: { id: appointment.patientId } });
   const credit = payableResidual > 0 ? patientCredit(appContext(), appointment.patientId) : 0;
   const phoneDigits = appointment.phoneE164?.replace(/\D/g, '');
 
@@ -144,72 +164,68 @@ export function AppointmentDetail({
         ) : null}
       </View>
 
-      {pay.due > 0 ? (
-        <View style={styles.payment}>
-          <Body small>
-            {p.paid}: {formatEuro(pay.paid)} · {p.residual}: {formatEuro(pay.residual)}
-          </Body>
-          <Row wrap>
-            {payableResidual > 0 ? (
-              <Button label={p.markPaid(formatEuro(payableResidual))} onPress={onMarkPaid} />
-            ) : null}
-            {credit > 0 ? (
-              <Button
-                label={p.useCredit(formatEuro(Math.min(credit, payableResidual)))}
-                variant="tonal"
-                onPress={onUseCredit}
-              />
-            ) : null}
-            {payableResidual > 0 || pay.residual === 0 ? (
-              <Button label={p.record} variant="text" onPress={onRecordPayment} />
-            ) : null}
-          </Row>
-        </View>
+      {pay.paid > 0 && pay.residual > 0 ? (
+        <Body small muted>
+          {p.paid}: {formatEuro(pay.paid)} · {p.residual}: {formatEuro(pay.residual)}
+        </Body>
       ) : null}
+      {appointment.notes ? <Text style={styles.notes}>{appointment.notes}</Text> : null}
 
-      {appointment.notes ? <Body muted>{appointment.notes}</Body> : null}
-
-      <Row wrap>
+      <View style={styles.main}>
         <Button
-          label={appointment.status === 'done' ? a.markScheduled : a.markDone}
-          variant={appointment.status === 'done' ? 'secondary' : 'primary'}
+          label={done ? a.markScheduled : a.markDone}
+          icon={
+            <MaterialIcons
+              name={done ? 'undo' : 'check'}
+              size={18}
+              color={done ? colors.primary : colors.primaryText}
+            />
+          }
+          variant={done ? 'secondary' : 'primary'}
           onPress={onToggleDone}
         />
-        <Button label={a.edit} variant="tonal" onPress={onEdit} />
-      </Row>
-      <Row wrap>
-        <Button
-          label={a.openPatient}
-          variant="text"
-          onPress={() =>
-            router.navigate({ pathname: '/patients', params: { id: appointment.patientId } })
+        {payableResidual > 0 ? (
+          <Button
+            label={p.markPaid(formatEuro(payableResidual))}
+            icon={
+              <MaterialIcons
+                name="euro"
+                size={18}
+                color={done ? colors.primaryText : colors.primary}
+              />
+            }
+            variant={done ? 'primary' : 'tonal'}
+            onPress={onMarkPaid}
+          />
+        ) : null}
+        {credit > 0 ? (
+          <Button
+            label={p.useCredit(formatEuro(Math.min(credit, payableResidual)))}
+            variant="tonal"
+            onPress={onUseCredit}
+          />
+        ) : null}
+      </View>
+      <View style={styles.actions}>
+        <Action icon="edit" label={a.edit} onPress={onEdit} />
+        <Action
+          icon="chat"
+          label={
+            phoneDigits
+              ? `${appointment.reminderOpenedAt ? '✓ ' : ''}${a.whatsapp}`
+              : it.reminders.noPhone
           }
+          onPress={() => {
+            if (!phoneDigits) return openPatient();
+            const text = reminderText(appointment.firstName, appointment.startAt);
+            void openReminder(appointment.id, whatsappLink(appointment.phoneE164, text), text);
+          }}
         />
-        {phoneDigits ? (
-          <Button
-            label={`${appointment.reminderOpenedAt ? '✓ ' : ''}${a.whatsapp} ${formatPhone(appointment.phoneE164)}`}
-            variant="text"
-            onPress={() =>
-              void openReminder(
-                appointment.id,
-                whatsappLink(
-                  appointment.phoneE164,
-                  reminderText(appointment.firstName, appointment.startAt),
-                ),
-                reminderText(appointment.firstName, appointment.startAt),
-              )
-            }
-          />
-        ) : (
-          <Button
-            label={it.reminders.noPhone}
-            variant="text"
-            onPress={() =>
-              router.navigate({ pathname: '/patients', params: { id: appointment.patientId } })
-            }
-          />
-        )}
-      </Row>
+        <Action icon="person-outline" label={a.openPatient} onPress={openPatient} />
+        {pay.due > 0 && (payableResidual > 0 || pay.residual === 0) ? (
+          <Action icon="receipt-long" label={p.record} onPress={onRecordPayment} />
+        ) : null}
+      </View>
 
       <View style={styles.danger}>
         {paid > 0 ? <WarningText>{a.paidWarning(formatEuro(paid))}</WarningText> : null}
@@ -239,7 +255,35 @@ const styles = StyleSheet.create({
   itemName: { flex: 1, fontFamily: fontFamily.regular, fontSize: font.body, color: colors.text },
   price: { fontFamily: fontFamily.medium, fontSize: font.body, color: colors.text },
   totalLabel: { fontFamily: fontFamily.semibold },
-  payment: { gap: spacing.xs },
+  notes: {
+    padding: 12,
+    borderRadius: radius.md,
+    backgroundColor: colors.background,
+    fontFamily: fontFamily.regular,
+    fontSize: font.label,
+    lineHeight: 20,
+    color: colors.textSecondary,
+  },
+  main: { gap: spacing.sm, marginTop: spacing.sm },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  action: {
+    flexGrow: 1,
+    flexBasis: '45%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 52,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    backgroundColor: colors.background,
+  },
+  actionPressed: { backgroundColor: colors.primaryContainer },
+  actionLabel: {
+    flexShrink: 1,
+    fontFamily: fontFamily.semibold,
+    fontSize: font.label,
+    color: colors.text,
+  },
   flex: { flex: 1 },
   itemSub: { fontFamily: fontFamily.regular, fontSize: font.small, color: colors.textMuted },
   danger: {

@@ -175,28 +175,25 @@ export function AppShell({ children }: { children: ReactNode }) {
   const nav = NAV.map((item) =>
     item.match === '/patients' ? { ...item, label: term.plural } : item,
   );
-  if (wide) {
-    return (
-      <View style={styles.wideRoot}>
-        <Sidebar pathname={pathname} nav={nav} />
-        <View style={styles.content}>{children}</View>
-      </View>
-    );
-  }
+  // Un solo albero per le due disposizioni: ruotando il tablet la schermata resta montata e non si
+  // perde quello che si sta compilando.
   return (
-    <View style={styles.narrowRoot}>
+    <View style={wide ? styles.wideRoot : styles.narrowRoot}>
+      {wide ? <Sidebar pathname={pathname} nav={nav} /> : null}
       <View style={styles.content}>{children}</View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={it.nav.newAppointment}
-        onPress={() =>
-          router.navigate({ pathname: '/calendar', params: { new: String(Date.now()) } })
-        }
-        style={styles.fab}
-      >
-        <MaterialIcons name="add" size={28} color={colors.primary} />
-      </Pressable>
-      <BottomBar pathname={pathname} nav={nav} />
+      {wide ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={it.nav.newAppointment}
+          onPress={() =>
+            router.navigate({ pathname: '/calendar', params: { new: String(Date.now()) } })
+          }
+          style={styles.fab}
+        >
+          <MaterialIcons name="add" size={28} color={colors.primary} />
+        </Pressable>
+      )}
+      {wide ? null : <BottomBar pathname={pathname} nav={nav} />}
     </View>
   );
 }

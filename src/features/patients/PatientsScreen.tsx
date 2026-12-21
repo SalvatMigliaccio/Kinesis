@@ -44,7 +44,15 @@ import {
   StatTile,
   WarningText,
 } from '../../ui/components';
-import { colors, font, fontFamily, MIN_TOUCH, radius, spacing } from '../../ui/theme';
+import {
+  colors,
+  FAB_CLEARANCE,
+  font,
+  fontFamily,
+  MIN_TOUCH,
+  radius,
+  spacing,
+} from '../../ui/theme';
 import { PatientAccount } from '../payments/PatientAccount';
 import { PlansTab } from '../plans/PlansTab';
 import { useDbQuery } from '../shared/useDbQuery';
@@ -68,6 +76,7 @@ function PatientList({ selectedId }: { selectedId: string | null }) {
     setLastQ(q);
     setQuery(q ?? '');
   }
+  const { wide } = useLayout();
   const [filter, setFilter] = useState<PatientFilter | 'open'>('active');
   const open = useDbQuery(['payment', 'appointment'], (db) => openBalanceByPatient(db), []);
   const listed = useDbQuery(
@@ -87,7 +96,12 @@ function PatientList({ selectedId }: { selectedId: string | null }) {
         value={query}
         onChangeText={setQuery}
       />
-      <Row wrap gap={6}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.filtersScroll}
+        contentContainerStyle={styles.filters}
+      >
         {(['active', 'open', 'archived', 'all'] as const).map((f) => (
           <Chip
             key={f}
@@ -96,10 +110,11 @@ function PatientList({ selectedId }: { selectedId: string | null }) {
             onPress={() => setFilter(f)}
           />
         ))}
-      </Row>
+      </ScrollView>
       <FlatList
         data={patients}
         style={styles.flex}
+        contentContainerStyle={!wide && { paddingBottom: FAB_CLEARANCE }}
         keyExtractor={(p) => p.id}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
@@ -149,7 +164,7 @@ function Fact({ label, value }: { label: string; value: string | null | undefine
 }
 
 function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () => void }) {
-  const { tablet } = useLayout();
+  const { tablet, wide } = useLayout();
   const [tab, setTab] = useState<Tab>('appointments');
   // Paziente di cui si stanno modificando i dati: passando a un altro si torna in lettura.
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -179,7 +194,11 @@ function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () =
   return (
     <View style={[styles.panel, styles.flex]}>
       <ScrollView
-        contentContainerStyle={[styles.detail, !tablet && styles.detailNarrow]}
+        contentContainerStyle={[
+          styles.detail,
+          !tablet && styles.detailNarrow,
+          !wide && { paddingBottom: FAB_CLEARANCE },
+        ]}
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.headerRow}>
@@ -204,6 +223,7 @@ function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () =
           <Row>
             {patient.phoneE164 ? (
               <Button
+                compact
                 label={it.patients.whatsapp}
                 icon={<MaterialIcons name="chat" size={18} color={colors.primary} />}
                 variant="secondary"
@@ -211,6 +231,7 @@ function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () =
               />
             ) : null}
             <Button
+              compact
               label={it.patients.edit}
               variant="secondary"
               onPress={() => {
@@ -223,10 +244,12 @@ function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () =
 
         <View style={styles.tiles}>
           <StatTile
+            dense
             label={tiles.plan}
             value={plan ? tiles.planValue(plan.progress.done, plan.progress.total) : tiles.noPlan}
           />
           <StatTile
+            dense
             label={tiles.next}
             value={
               next
@@ -235,6 +258,7 @@ function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () =
             }
           />
           <StatTile
+            dense
             label={tiles.paid}
             value={formatEuro(balance.paidCents)}
             sub={
@@ -244,6 +268,7 @@ function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () =
             }
           />
           <StatTile
+            dense
             label={tiles.toCollect}
             value={formatEuro(balance.toCollectCents)}
             sub={
@@ -399,26 +424,29 @@ export function PatientsScreen() {
   const activeCount = useDbQuery(['patient'], (db) => countPatients(db, 'active'), []);
   const term = usePersonTerm();
 
-  if (!wide && id)
-    return (
-      <View style={[styles.root, styles.rootNarrow]}>
-        <DetailPane id={id} onBack={() => openPatient(null)} />
-      </View>
-    );
+  // Elenco e scheda affiancati oppure uno alla volta, nello stesso albero: ruotando il tablet la
+  // scheda resta aperta com'è.
+  const showList = wide || !id;
   return (
     <View style={[styles.root, !wide && styles.rootNarrow]}>
-      <PageHeader title={term.plural} aside={term.active(activeCount)}>
-        <Button
-          label={term.newOne}
-          icon={<MaterialIcons name="person-add-alt" size={18} color={colors.primaryText} />}
-          onPress={() => openPatient(NEW)}
-        />
-      </PageHeader>
+      {showList ? (
+        <PageHeader title={term.plural} aside={term.active(activeCount)}>
+          <Button
+            label={term.newOne}
+            icon={<MaterialIcons name="person-add-alt" size={18} color={colors.primaryText} />}
+            onPress={() => openPatient(NEW)}
+          />
+        </PageHeader>
+      ) : null}
       <View style={styles.split}>
-        <View style={wide ? styles.listPane : styles.flex}>
-          <PatientList selectedId={id} />
-        </View>
-        {wide ? <DetailPane id={id} /> : null}
+        {showList ? (
+          <View style={wide ? styles.listPane : styles.flex}>
+            <PatientList selectedId={id} />
+          </View>
+        ) : null}
+        {wide || id ? (
+          <DetailPane id={id} {...(wide ? {} : { onBack: () => openPatient(null) })} />
+        ) : null}
       </View>
     </View>
   );
@@ -432,6 +460,8 @@ const styles = StyleSheet.create({
   listPane: { width: 330 },
   panel: { backgroundColor: colors.surface, borderRadius: radius.card, overflow: 'hidden' },
   list: { flex: 1, padding: 16, gap: 10 },
+  filtersScroll: { flexGrow: 0, marginHorizontal: -16 },
+  filters: { gap: 6, paddingHorizontal: 16 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

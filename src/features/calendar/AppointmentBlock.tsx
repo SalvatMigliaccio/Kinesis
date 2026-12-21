@@ -17,6 +17,8 @@ export interface AppointmentEventData {
   late: boolean;
   toCollect: boolean;
   itemCount: number;
+  /** Colonna stretta (settimana sul telefono): solo il cognome. */
+  narrow: boolean;
   treatmentLabel: string;
   timeLabel: string;
 }
@@ -48,6 +50,7 @@ export function AppointmentBlock({
       style={[
         styles.box,
         compact && styles.compact,
+        event.narrow && styles.narrow,
         { backgroundColor: event.color },
         done && styles.done,
         event.late && styles.late,
@@ -57,8 +60,12 @@ export function AppointmentBlock({
         {done ? <Text style={[styles.icon, { color: fg }]}>✓</Text> : null}
         {event.late ? <Text style={[styles.icon, { color: fg }]}>!</Text> : null}
         {event.toCollect ? <Text style={[styles.icon, { color: fg }]}>€</Text> : null}
-        <Text style={[styles.title, { color: fg }]} numberOfLines={1}>
-          {event.title}
+        <Text
+          style={[styles.title, event.narrow && styles.titleNarrow, { color: fg }]}
+          numberOfLines={1}
+          ellipsizeMode={event.narrow ? 'clip' : 'tail'}
+        >
+          {event.narrow ? event.title?.replace(/ \S+$/, '') : event.title}
         </Text>
         {event.itemCount > 1 ? (
           <Text style={[styles.multi, { color: fg, borderColor: fg }]}>
@@ -66,7 +73,7 @@ export function AppointmentBlock({
           </Text>
         ) : null}
       </View>
-      {!compact ? (
+      {!compact && !event.narrow ? (
         <Text style={[styles.sub, { color: fg }]} numberOfLines={2}>
           {event.timeLabel} · {event.treatmentLabel}
         </Text>
@@ -76,9 +83,11 @@ export function AppointmentBlock({
 }
 
 const styles = StyleSheet.create({
-  box: { flex: 1, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 3, overflow: 'hidden' },
-  compact: { paddingVertical: 1 },
-  done: { opacity: 0.6 },
+  box: { flex: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, overflow: 'hidden' },
+  compact: { paddingVertical: 1, paddingHorizontal: 6, borderRadius: 6 },
+  narrow: { paddingHorizontal: 2, paddingVertical: 3, borderRadius: 6 },
+  titleNarrow: { fontSize: 10, lineHeight: 13 },
+  done: { opacity: 0.85 },
   late: { borderWidth: 2, borderColor: '#B06000', borderStyle: 'dashed' },
   line: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   icon: { fontFamily: fontFamily.bold, fontSize: 12 },

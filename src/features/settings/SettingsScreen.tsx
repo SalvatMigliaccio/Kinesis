@@ -1,6 +1,8 @@
 /** Impostazioni: profilo, termine per le persone seguite, blocco e strumenti di sviluppo. */
+import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { appContext, runCommand } from '../../application/runtime';
 import { session } from '../../application/session';
@@ -8,11 +10,13 @@ import { getPersonTerm, getProfile, savePersonTerm, saveProfile } from '../../ap
 import type { PersonTerm, Profile } from '../../data/repositories/settings';
 import { it, personTermLabels } from '../../i18n/it';
 import { Body, Button, Card, Chip, Heading, Row, Screen, Title } from '../../ui/components';
+import { colors, SIDEBAR_WIDTH } from '../../ui/theme';
 import { BackupCard } from '../backup/BackupCard';
 import { ProfileFields } from '../onboarding/ProfileFields';
 import { CalendarSettingsCard } from './CalendarSettingsCard';
 import { ClosuresCard } from './ClosuresCard';
 import { useDbQuery } from '../shared/useDbQuery';
+import { useLayout } from '../shared/useLayout';
 
 function ProfileCard() {
   const [profile, setProfile] = useState<Profile>(() => getProfile(appContext()));
@@ -65,33 +69,69 @@ function TermCard() {
   );
 }
 
+/** Blocco immediato e schermate di prova. */
+function AppCard() {
+  return (
+    <Card>
+      <Heading>{it.settings.app}</Heading>
+      <Row wrap>
+        <Button
+          label={it.settings.lock}
+          icon={<MaterialIcons name="lock-outline" size={18} color={colors.primary} />}
+          variant="secondary"
+          onPress={() => session.lock()}
+        />
+        <Button
+          label={it.home.calendarSpike}
+          variant="text"
+          onPress={() => router.navigate('/calendar-spike')}
+        />
+        <Button
+          label={it.home.diagnostics}
+          variant="text"
+          onPress={() => router.navigate('/diagnostics')}
+        />
+      </Row>
+    </Card>
+  );
+}
+
 export function SettingsScreen() {
+  const { wide, width } = useLayout();
+  const twoColumns = (wide ? width - SIDEBAR_WIDTH : width) >= 860;
+  const left = (
+    <>
+      <ProfileCard />
+      <TermCard />
+      <CalendarSettingsCard />
+      <AppCard />
+    </>
+  );
+  const right = (
+    <>
+      <BackupCard />
+      <ClosuresCard />
+    </>
+  );
   return (
     <Screen>
       <Title>{it.settings.title}</Title>
-      <ProfileCard />
-      <BackupCard />
-      <TermCard />
-      <CalendarSettingsCard />
-      <ClosuresCard />
-      <Card>
-        <Button label={it.settings.lock} variant="secondary" onPress={() => session.lock()} />
-      </Card>
-      <Card>
-        <Heading>{it.settings.devTools}</Heading>
-        <Row wrap>
-          <Button
-            label={it.home.calendarSpike}
-            variant="tonal"
-            onPress={() => router.navigate('/calendar-spike')}
-          />
-          <Button
-            label={it.home.diagnostics}
-            variant="tonal"
-            onPress={() => router.navigate('/diagnostics')}
-          />
-        </Row>
-      </Card>
+      {twoColumns ? (
+        <View style={styles.columns}>
+          <View style={styles.column}>{left}</View>
+          <View style={styles.column}>{right}</View>
+        </View>
+      ) : (
+        <>
+          {left}
+          {right}
+        </>
+      )}
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  columns: { flexDirection: 'row', gap: 20, alignItems: 'flex-start' },
+  column: { flex: 1, minWidth: 0, gap: 16 },
+});
