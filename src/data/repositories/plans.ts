@@ -336,3 +336,164 @@ export function futureUnpaidItemsOfLine(db: DbOrTx, lineId: string, nowIso: stri
     )
     .all();
 }
+
+/** Divide gli id in blocchi: il numero di parametri di una query SQLite è limitato. */
+function chunks(ids: readonly string[], size = 500): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size));
+  return out;
+}
+
+function groupBy<T>(rows: readonly T[], key: (row: T) => string): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const row of rows) {
+    const k = key(row);
+    const list = out.get(k);
+    if (list) list.push(row);
+    else out.set(k, [row]);
+  }
+  return out;
+}
+
+export interface PlanData {
+  plan: PlanRow;
+  lines: PlanLineView[];
+  items: ReturnType<typeof planItems>;
+  payments: ReturnType<typeof planPayments>;
+  allocations: ReturnType<typeof planPaymentAllocations>;
+  installments: InstallmentRow[];
+  coveredByOthers: Map<string, number>;
+}
+
+/**
+ * Tutti i dati di più percorsi con una query per tabella (RNF-PERF-04): stessi risultati di
+ * `planLines`, `planItems`, `planPayments`, `planPaymentAllocations`, `planInstallments` e
+ * `coveredByOthers` chiamate percorso per percorso, ma senza centinaia di query per l'elenco
+ * "da incassare" e i resoconti.
+ */
+export function planDataFor(db: DbOrTx, planIds: readonly string[]): Map<string, PlanData> {
+  const ids = [...new Set(planIds)];
+  const plans: PlanRow[] = [];
+  const lines: PlanLineView[] = [];
+  const items: (ReturnType<typeof planItems>[number] & { planId: string })[] = [];
+  const payments: ReturnType<typeof planPayments> = [];
+  const allocations: (ReturnType<typeof planPaymentAllocations>[number] & { planId: string })[] =
+    [];
+  const installments: InstallmentRow[] = [];
+  const covered: { planId: string; itemId: string; total: number }[] = [];
+  for (const part of chunks(ids)) {
+    plans.push(...db.select().from(treatmentPlan).where(inArray(treatmentPlan.id, part)).all());
+    lines.push(
+      ...db
+        .select({
+          id: planLine.id,
+          planId: planLine.planId,
+          treatmentTypeId: planLine.treatmentTypeId,
+          sessionsCount: planLine.sessionsCount,
+          agreedPriceCents: planLine.agreedPriceCents,
+          durationMin: planLine.durationMin,
+          position: planLine.position,
+          createdAt: planLine.createdAt,
+          updatedAt: planLine.updatedAt,
+          treatmentName: treatmentType.name,
+          color: treatmentType.color,
+        })
+        .from(planLine)
+        .innerJoin(treatmentType, eq(treatmentType.id, planLine.treatmentTypeId))
+        .where(inArray(planLine.planId, part))
+        .orderBy(asc(planLine.position))
+        .all(),
+    );
+    items.push(
+      ...db
+        .select({
+          planId: planLine.planId,
+          itemId: appointmentItem.id,
+          lineId: appointmentItem.planLineId,
+          appointmentId: appointment.id,
+          startAt: appointment.startAt,
+          status: appointment.status,
+          dueCents: appointmentItem.dueCents,
+        })
+        .from(appointmentItem)
+        .innerJoin(appointment, eq(appointment.id, appointmentItem.appointmentId))
+        .innerJoin(planLine, eq(planLine.id, appointmentItem.planLineId))
+        .where(inArray(planLine.planId, part))
+        .orderBy(asc(appointment.startAt), asc(appointmentItem.id))
+        .all()
+        .map((r) => ({ ...r, lineId: r.lineId! })),
+    );
+    payments.push(
+      ...db
+        .select()
+        .from(payment)
+        .where(and(inArray(payment.planId, part), eq(payment.kind, 'payment')))
+        .orderBy(asc(payment.paidOn), asc(payment.createdAt))
+        .all(),
+    );
+    allocations.push(
+      ...db
+        .select({
+          planId: sql<string>`${payment.planId}`,
+          id: paymentAllocation.id,
+          paymentId: paymentAllocation.paymentId,
+          itemId: paymentAllocation.appointmentItemId,
+          amountCents: paymentAllocation.amountCents,
+        })
+        .from(paymentAllocation)
+        .innerJoin(payment, eq(payment.id, paymentAllocation.paymentId))
+        .where(inArray(payment.planId, part))
+        .all(),
+    );
+    installments.push(
+      ...db
+        .select()
+        .from(planInstallment)
+        .where(and(inArray(planInstallment.planId, part), isNull(planInstallment.cancelledAt)))
+        .orderBy(asc(planInstallment.dueOn), asc(planInstallment.number))
+        .all(),
+    );
+    covered.push(
+      ...db
+        .select({
+          planId: planLine.planId,
+          itemId: paymentAllocation.appointmentItemId,
+          total: sql<number>`sum(${paymentAllocation.amountCents})`,
+        })
+        .from(paymentAllocation)
+        .innerJoin(payment, eq(payment.id, paymentAllocation.paymentId))
+        .innerJoin(appointmentItem, eq(appointmentItem.id, paymentAllocation.appointmentItemId))
+        .innerJoin(planLine, eq(planLine.id, appointmentItem.planLineId))
+        .where(
+          and(
+            inArray(planLine.planId, part),
+            sql`(${payment.planId} is null or ${payment.planId} <> ${planLine.planId})`,
+          ),
+        )
+        .groupBy(planLine.planId, paymentAllocation.appointmentItemId)
+        .all(),
+    );
+  }
+  const linesBy = groupBy(lines, (r) => r.planId);
+  const itemsBy = groupBy(items, (r) => r.planId);
+  const paymentsBy = groupBy(payments, (r) => r.planId!);
+  const allocationsBy = groupBy(allocations, (r) => r.planId);
+  const installmentsBy = groupBy(installments, (r) => r.planId);
+  const coveredBy = groupBy(covered, (r) => r.planId);
+  return new Map(
+    plans.map((plan) => [
+      plan.id,
+      {
+        plan,
+        lines: linesBy.get(plan.id) ?? [],
+        items: (itemsBy.get(plan.id) ?? []).map(({ planId: _, ...r }) => r),
+        payments: paymentsBy.get(plan.id) ?? [],
+        allocations: (allocationsBy.get(plan.id) ?? []).map(({ planId: _, ...r }) => r),
+        installments: installmentsBy.get(plan.id) ?? [],
+        coveredByOthers: new Map(
+          (coveredBy.get(plan.id) ?? []).map((r) => [r.itemId, Number(r.total)]),
+        ),
+      },
+    ]),
+  );
+}

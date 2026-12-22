@@ -3,6 +3,7 @@
  * raggruppate per paziente e divise in "Già svolte" (con i giorni trascorsi) e "Future".
  * Solo un promemoria di quanto resta da ricevere: l'app non incassa nulla (C-11).
  */
+import { compareItalian } from './collation';
 import { sum, type Cents } from './money';
 
 export interface OpenSessionRow {
@@ -145,7 +146,7 @@ export function groupToCollect(
         a.past[0]?.startAt ?? (a.plans.some((x) => x.overdueCents > 0) ? '0000' : '9999');
       const oldB =
         b.past[0]?.startAt ?? (b.plans.some((x) => x.overdueCents > 0) ? '0000' : '9999');
-      return oldA === oldB ? a.lastName.localeCompare(b.lastName, 'it') : oldA < oldB ? -1 : 1;
+      return oldA === oldB ? compareItalian(a.lastName, b.lastName) : oldA < oldB ? -1 : 1;
     });
   // Le rate scadute contano come "già svolte" (arretrato), il resto del percorso come futuro.
   const pastCents =

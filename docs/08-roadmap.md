@@ -103,6 +103,7 @@ gantt
 - Prova su più tablet e telefoni Android (dimensioni e versioni diverse), in vista di Google Play.
 - **RF:** RF-CAL-16, RF-IMP-03, RF-REP-08, RF-DOC-08, RF-DOC-09.
 - **DoD:** tutti gli obiettivi RNF-PERF rispettati; checklist di rilascio completata.
+- **Stato (22/12/2026):** misurate le prestazioni con un archivio di 5 anni (2.000 pazienti, ~10.500 appuntamenti con pagamenti, 150 percorsi, 2.000 documenti) con `test/perf/dataset.perf.test.ts` (si esegue con `PERF=1 npx jest test/perf`). Su PC: calendario, ricerca, scheda paziente e cartella sotto i 10 ms; "Da incassare" da 160 a 25 ms e resoconti da 150–200 a 20–55 ms, dopo aver caricato i percorsi con una query per tabella invece che percorso per percorso, e con un solo ordinamento alfabetico condiviso; creazione dell'Excel di un anno circa 200 ms. Il test fallisce se una lettura supera un quarto del budget dei requisiti (margine per il tablet). Resta la misura sul tablet reale.
 
 ## M9 — Pubblicazione su Google Play (≈ 2 settimane)
 - Account sviluppatore Google Play; scheda dello store (testi, screenshot tablet e telefono, icona, categoria, classificazione dei contenuti); **privacy policy** e **pagina di supporto** pubbliche; modulo **Sicurezza dei dati**; **dichiarazione per le app sanitarie**; prezzo una tantum (D-50).

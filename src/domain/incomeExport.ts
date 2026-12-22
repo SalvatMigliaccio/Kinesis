@@ -4,6 +4,7 @@
  * ora della seduta; la parte non ripartita è un anticipo. Totali accorpati per paziente, per periodo
  * e per metodo. Niente cartella clinica né nomi dei percorsi (CA7).
  */
+import { compareItalian } from './collation';
 import { sum, type Cents } from './money';
 import { PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type PaymentMethod } from './payments';
 import { periodBuckets, signedAmount, type ReportPayment } from './reports';
@@ -140,7 +141,7 @@ export function patientName(p: { firstName: string; lastName: string }): string 
   return `${p.lastName} ${p.firstName}`.trim();
 }
 
-const byName = (a: string, b: string) => a.localeCompare(b, 'it');
+const byName = compareItalian;
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 /** Data e ora della prestazione per ordinare; l'anticipo va dopo le prestazioni, in data di incasso. */
 const serviceKey = (l: ExportLine) => `${l.serviceOn ?? l.paidOn}T${l.serviceTime ?? '99:99'}`;

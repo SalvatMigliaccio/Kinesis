@@ -37,7 +37,7 @@ import { instantToLocalDate } from '../domain/time';
 import { groupToCollect, type ToCollectSummary } from '../domain/toCollect';
 import { activePrepaidPlans } from '../data/repositories/plans';
 import type { AppContext } from './context';
-import { deletePlanPayment, patientPlans, planDetail, type PlanDetail } from './plans';
+import { deletePlanPayment, patientPlans, planDetails, type PlanDetail } from './plans';
 
 const toOpen = (r: ItemBalanceRow): OpenItem => ({
   itemId: r.itemId,
@@ -264,8 +264,13 @@ export function toCollectList(
 ): ToCollectSummary {
   // Percorsi anticipati e a rate: quanto manca al totale, con lo scaduto in evidenza. Con un
   // periodo contano solo le scadenze nel periodo (CA1b).
-  const planRows = activePrepaidPlans(ctx.db).flatMap((pl) => {
-    const d = planDetail(ctx, pl.planId);
+  const prepaid = activePrepaidPlans(ctx.db);
+  const details = planDetails(
+    ctx,
+    prepaid.map((pl) => pl.planId),
+  );
+  const planRows = prepaid.flatMap((pl) => {
+    const d = details.get(pl.planId);
     if (!d) return [];
     const from = period ? instantToLocalDate(period.startAt) : null;
     const to = period ? instantToLocalDate(period.endAt) : null;

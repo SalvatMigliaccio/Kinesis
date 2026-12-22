@@ -3,6 +3,7 @@
  * giorno in cui è stato ricevuto, anche se copre sedute di un altro periodo (RF-PAG-05 CA6). Le
  * visite sono gli appuntamenti svolti, uno per appuntamento anche con più prestazioni.
  */
+import { compareItalian } from './collation';
 import { sum, type Cents } from './money';
 import { PAYMENT_METHODS, type PaymentMethod } from './payments';
 import { addDays, isoWeekday, periodContaining, type LocalDate, type Period } from './time';
@@ -187,7 +188,7 @@ export function buildReport(input: {
       (a, b) =>
         b.incomeCents - a.incomeCents ||
         b.visits - a.visits ||
-        a.lastName.localeCompare(b.lastName, 'it'),
+        compareItalian(a.lastName, b.lastName),
     );
 
   const paying = patients.filter((p) => p.incomeCents > 0).length;
@@ -216,7 +217,7 @@ export function sortPatientRows(
   by: PatientSort,
 ): PatientReportRow[] {
   const byName = (a: PatientReportRow, b: PatientReportRow) =>
-    a.lastName.localeCompare(b.lastName, 'it') || a.firstName.localeCompare(b.firstName, 'it');
+    compareItalian(a.lastName, b.lastName) || compareItalian(a.firstName, b.firstName);
   return [...rows].sort((a, b) => {
     if (by === 'name') return byName(a, b);
     const key = by === 'income' ? 'incomeCents' : by === 'visits' ? 'visits' : 'toCollectCents';

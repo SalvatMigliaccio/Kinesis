@@ -36,7 +36,6 @@ import {
   insertPlan,
   insertPlanLines,
   listPatientPlans,
-  planInstallments,
   planIdOfLine,
   planHistory,
   planItems,
@@ -49,6 +48,8 @@ import {
   usedByLine,
   type PlanLineView,
   type PlanRow,
+  planDataFor,
+  type PlanData,
 } from '../data/repositories/plans';
 import { availableOnPlan, diffAllocations, planCoverage } from '../domain/allocation';
 import {
@@ -326,27 +327,30 @@ export interface PlanDetail {
 }
 
 export function planDetail(ctx: AppContext, planId: string): PlanDetail | undefined {
-  const plan = getPlan(ctx.db, planId);
-  if (!plan) return undefined;
-  const lines = planLines(ctx.db, planId);
-  const items = planItems(ctx.db, planId);
-  const payments = planPayments(ctx.db, planId);
-  const allocations = planPaymentAllocations(ctx.db, planId);
+  return planDetails(ctx, [planId]).get(planId);
+}
+
+/** Dettaglio di più percorsi con poche query in tutto (elenco "da incassare", resoconti). */
+export function planDetails(ctx: AppContext, planIds: readonly string[]): Map<string, PlanDetail> {
+  const today = instantToLocalDate(ctx.now());
+  return new Map(
+    [...planDataFor(ctx.db, planIds).values()].map((data) => [
+      data.plan.id,
+      computePlanDetail(data, today),
+    ]),
+  );
+}
+
+function computePlanDetail(data: PlanData, today: LocalDate): PlanDetail {
+  const { plan, lines, items, payments, allocations } = data;
   const totalCents = planTotal(lines);
   const { elsewhere } = splitAllocations(allocations, items);
   const paidCents =
     sum(payments.map((p) => p.amountCents)) -
     sum([...elsewhere.values()]) +
-    sum([
-      ...coveredByOthers(
-        ctx.db,
-        planId,
-        items.map((i) => i.itemId),
-      ).values(),
-    ]);
-  const today = instantToLocalDate(ctx.now());
+    sum([...data.coveredByOthers.values()]);
   const installments = installmentStatuses(
-    planInstallments(ctx.db, planId).map((i) => ({
+    data.installments.map((i) => ({
       number: i.number,
       dueOn: i.dueOn,
       amountCents: i.amountCents,
@@ -403,9 +407,12 @@ export function planDetail(ctx: AppContext, planId: string): PlanDetail | undefi
 }
 
 export function patientPlans(ctx: AppContext, patientId: string): PlanDetail[] {
-  return listPatientPlans(ctx.db, patientId)
-    .map((p) => planDetail(ctx, p.id))
-    .filter((d): d is PlanDetail => !!d);
+  const plans = listPatientPlans(ctx.db, patientId);
+  const details = planDetails(
+    ctx,
+    plans.map((p) => p.id),
+  );
+  return plans.map((p) => details.get(p.id)).filter((d): d is PlanDetail => !!d);
 }
 
 export type PlanPaymentResult =
