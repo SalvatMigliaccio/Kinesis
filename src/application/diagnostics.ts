@@ -130,6 +130,8 @@ export async function benchmarkSearch(term = 'cognome1234') {
 }
 
 export const KDF_CANDIDATES: { label: string; params: KdfParams }[] = [
+  { label: 'PBKDF2 600k (in uso)', params: { algorithm: 'pbkdf2-sha256', iterations: 600_000 } },
+  { label: 'PBKDF2 1M', params: { algorithm: 'pbkdf2-sha256', iterations: 1_000_000 } },
   { label: 'scrypt N=2^14', params: { algorithm: 'scrypt', N: 2 ** 14, r: 8, p: 1 } },
   { label: 'scrypt N=2^15', params: { algorithm: 'scrypt', N: 2 ** 15, r: 8, p: 1 } },
   { label: 'scrypt N=2^16', params: { algorithm: 'scrypt', N: 2 ** 16, r: 8, p: 1 } },

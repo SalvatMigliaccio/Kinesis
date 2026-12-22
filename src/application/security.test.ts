@@ -100,4 +100,38 @@ describe('servizio di sicurezza', () => {
     expect(await service.unlockWithCode('Studio2026Fisio')).toMatchObject({ ok: true });
     expect(await service.codeKind()).toBe('password');
   });
+
+  it('i codici creati con scrypt passano a PBKDF2 al primo sblocco riuscito', async () => {
+    const keyring = memoryKeyring();
+    const base = {
+      keyring,
+      biometrics: { isAvailable: async () => false, authenticate: async () => 'failed' as const },
+      random: (n: number) => randomBytes(n),
+      now: () => 1_000_000,
+    };
+    const before = createSecurityService({ ...base, kdf: FAST_KDF });
+    const created = await before.setupAccessCode('password', 'Studio2026Fisio');
+    const oldBackupKey = await before.backupKey();
+    const PBKDF2: KdfParams = { algorithm: 'pbkdf2-sha256', iterations: 1000 };
+    const after = createSecurityService({ ...base, kdf: PBKDF2 });
+    const verifierKdf = async () =>
+      (JSON.parse((await keyring.get('code_verifier'))!) as { kdf: KdfParams }).kdf;
+
+    // Un codice errato non cambia nulla.
+    expect(await after.unlockWithCode('Sbagliato2026')).toMatchObject({ reason: 'wrong_code' });
+    await after.pendingUpgrade();
+    expect(await verifierKdf()).toEqual(FAST_KDF);
+
+    expect(await after.unlockWithCode('Studio2026Fisio')).toEqual({
+      ok: true,
+      dbKey: created.ok ? created.dbKey : '',
+    });
+    await after.pendingUpgrade();
+    expect(await verifierKdf()).toEqual(PBKDF2);
+    const newBackupKey = await after.backupKey();
+    expect(newBackupKey).toMatchObject({ kdf: PBKDF2, keyGeneration: oldBackupKey!.keyGeneration });
+    // Lo sblocco successivo usa i nuovi parametri.
+    expect(await after.unlockWithCode('Studio2026Fisio')).toMatchObject({ ok: true });
+    expect(await after.unlockWithCode('Sbagliato2026')).toMatchObject({ reason: 'wrong_code' });
+  });
 });

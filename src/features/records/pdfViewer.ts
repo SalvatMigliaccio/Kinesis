@@ -1,5 +1,12 @@
 /** Dialogo con la pagina del visualizzatore PDF (scripts/pdf-viewer/viewer.js). */
+import { Asset } from 'expo-asset';
+
 export const VIEWER_ASSET = require('../../../assets/pdf/viewer.html') as number;
+
+/** Indirizzo della pagina nel bundle (anteprima web: servita dal server di sviluppo). */
+export function viewerAssetUri(): string {
+  return Asset.fromModule(VIEWER_ASSET).uri;
+}
 
 export type ViewerMessage =
   | { type: 'ready' }

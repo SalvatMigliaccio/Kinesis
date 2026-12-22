@@ -16,7 +16,7 @@ import type { Biometrics } from '../infra/security/biometrics';
 import {
   bytesToHex,
   constantTimeEqual,
-  DEFAULT_KDF,
+  preferredKdf,
   deriveKey,
   hexToBytes,
   KEY_BYTES,
@@ -67,27 +67,49 @@ async function derive(code: string, kind: AccessCodeKind, kdf: KdfParams, random
 
 export function createSecurityService(deps: SecurityDeps) {
   const { keyring, biometrics, random, now } = deps;
-  const kdf = deps.kdf ?? DEFAULT_KDF;
+  // Letto a ogni uso: nei test si fissa, sul dispositivo dipende dal modulo nativo.
+  const kdf = () => deps.kdf ?? preferredKdf();
 
   async function readLockout(): Promise<LockoutState> {
     return (await readJson<LockoutState>(keyring, 'lockout')) ?? INITIAL_LOCKOUT;
   }
 
-  async function matchesVerifier(code: string): Promise<boolean> {
+  async function matchesVerifier(code: string): Promise<StoredDerivedKey | null> {
     const verifier = await readJson<StoredDerivedKey>(keyring, 'code_verifier');
-    if (!verifier) return false;
+    if (!verifier) return null;
     const candidate = await deriveKey(code, hexToBytes(verifier.salt), verifier.kdf);
-    return constantTimeEqual(candidate, hexToBytes(verifier.value));
+    return constantTimeEqual(candidate, hexToBytes(verifier.value)) ? verifier : null;
+  }
+
+  /**
+   * Codici creati con i parametri precedenti (scrypt in JavaScript, lento sul dispositivo): dopo
+   * uno sblocco riuscito verificatore e chiave del backup si rifanno con quelli attuali, a parità
+   * di codice e di generazione. I backup già fatti si aprono comunque con il loro codice.
+   */
+  async function upgradeIfNeeded(code: string, verifier: StoredDerivedKey): Promise<void> {
+    if (JSON.stringify(verifier.kdf) === JSON.stringify(kdf())) return;
+    const previous = await readJson<StoredBackupKey>(keyring, 'backup_key');
+    await storeCodeKeys(verifier.kind, code, previous?.keyGeneration ?? 1);
   }
 
   async function storeCodeKeys(kind: AccessCodeKind, code: string, keyGeneration: number) {
-    const verifier = await derive(code, kind, kdf, random);
-    const backup: StoredBackupKey = { ...(await derive(code, kind, kdf, random)), keyGeneration };
+    const params = kdf();
+    const [verifier, backupKey] = await Promise.all([
+      derive(code, kind, params, random),
+      derive(code, kind, params, random),
+    ]);
+    const backup: StoredBackupKey = { ...backupKey, keyGeneration };
     await keyring.set('code_verifier', JSON.stringify(verifier));
     await keyring.set('backup_key', JSON.stringify(backup));
   }
 
+  /** Aggiornamento dei parametri in corso dopo lo sblocco (i test lo attendono). */
+  let upgrading: Promise<void> = Promise.resolve();
+
   return {
+    /** Termina quando l'eventuale aggiornamento dei parametri è salvato. */
+    pendingUpgrade: () => upgrading,
+
     async isConfigured(): Promise<boolean> {
       return (await keyring.get('code_verifier')) != null && (await keyring.get('db_key')) != null;
     },
@@ -116,8 +138,12 @@ export function createSecurityService(deps: SecurityDeps) {
       const lockout = await readLockout();
       const blocked = remainingBlockMs(lockout, now());
       if (blocked > 0) return { ok: false, reason: 'blocked', remainingBlockMs: blocked };
-      if (await matchesVerifier(code)) {
+      const verifier = await matchesVerifier(code);
+      if (verifier) {
         await keyring.set('lockout', JSON.stringify(INITIAL_LOCKOUT));
+        upgrading = upgradeIfNeeded(code, verifier).catch(() => {
+          // Riprova al prossimo sblocco: i dati salvati sono ancora quelli validi di prima.
+        });
         return { ok: true, dbKey };
       }
       const next = registerFailure(lockout, now());
@@ -144,6 +170,7 @@ export function createSecurityService(deps: SecurityDeps) {
     ): Promise<
       { ok: true; keyGeneration: number } | { ok: false; problem: AccessCodeProblem | 'wrong_code' }
     > {
+      await upgrading;
       if (!(await matchesVerifier(currentCode))) return { ok: false, problem: 'wrong_code' };
       const problem = validateAccessCode(kind, newCode);
       if (problem) return { ok: false, problem };
@@ -160,6 +187,7 @@ export function createSecurityService(deps: SecurityDeps) {
       kdf: KdfParams;
       keyGeneration: number;
     } | null> {
+      await upgrading;
       const stored = await readJson<StoredBackupKey>(keyring, 'backup_key');
       if (!stored) return null;
       return {

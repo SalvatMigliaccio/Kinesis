@@ -1,15 +1,14 @@
 /** Anteprima web: la stessa pagina del visualizzatore in un iframe isolato. */
-import { Asset } from 'expo-asset';
 import { useEffect, useRef, useState } from 'react';
 
-import { parseMessage, sendPdf, VIEWER_ASSET, type PdfViewProps } from './pdfViewer';
+import { parseMessage, sendPdf, viewerAssetUri, type PdfViewProps } from './pdfViewer';
 
 export function PdfView({ base64, onMessage }: PdfViewProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [html, setHtml] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    void fetch(Asset.fromModule(VIEWER_ASSET).uri)
+    void fetch(viewerAssetUri())
       .then((r) => r.text())
       .then((t) => alive && setHtml(t));
     return () => {

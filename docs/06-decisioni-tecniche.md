@@ -132,6 +132,11 @@
 
 ---
 
+**Aggiornamento 22/12/2026 — derivazione nativa.** Sul telefono lo sblocco restava fermo: scrypt (N = 2^15, 32 MB) in JavaScript con Hermes è troppo lento, e Expo non offre una derivazione di chiave nativa. Da ora le chiavi dal codice (verificatore e chiave del backup) si derivano con **PBKDF2-HMAC-SHA256, 600.000 iterazioni** (raccomandazione OWASP), eseguito dal sistema tramite un piccolo modulo nativo locale, `modules/kinesis-kdf` (Kotlin con `SecretKeyFactory`, Swift con CommonCrypto); nell'anteprima web si usa WebCrypto e nei test `@noble`. La password passata a PBKDF2 è l'esadecimale dei byte UTF-8 del codice (normalizzato NFC), così il risultato è identico su ogni piattaforma, anche con lettere accentate.
+- I codici creati prima restano validi: dopo il primo sblocco riuscito verificatore e chiave del backup si rifanno con i nuovi parametri, in background e con la stessa generazione.
+- I backup già fatti portano i loro parametri nell'intestazione e si aprono ancora, con scrypt in JavaScript: il ripristino di un backup vecchio può richiedere più tempo.
+- PBKDF2 non è *memory-hard* come scrypt: contro un attacco a forza bruta conta soprattutto la lunghezza del codice (password consigliata, PIN almeno di 6 cifre e non banale, blocco dopo 5 errori).
+
 ## ADR-06 — Strategia di backup
 
 **Contesto.** Il backup deve sopravvivere a reinstallazione e cambio di dispositivo, essere cifrato e ripristinabile con versioni più recenti dell'app. La chiave è il codice di accesso (decisione dell'utente). La destinazione è trattata in ADR-11.
