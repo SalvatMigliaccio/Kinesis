@@ -240,7 +240,7 @@
 **Decisione.**
 - I file stanno nello spazio privato dell'app, `Paths.document/vault/`, con nomi casuali; le miniature accanto, con un altro nome casuale.
 - Ogni documento ha una **chiave AES-256 casuale** e un nonce; si cifra con **AES-256-GCM**, così l'integrità è verificata a ogni apertura. Chiave e nonce stanno **solo** nella riga `document` del DB cifrato.
-- Lettura e scrittura con l'API `File` di `expo-file-system` (`bytes()` / `write(Uint8Array)`). La cifratura usa lo stesso modulo `infra/security/crypto` del backup; per i file grandi (> 5 MB) lo spike C/F decide se servono la cifratura a blocchi o `react-native-quick-crypto`.
+- Lettura e scrittura con l'API `File` di `expo-file-system` (`bytes()` / `write(Uint8Array)`). La cifratura dei documenti è **nativa**, con le funzioni AES-GCM di `expo-crypto` (SDK 58), in un'unica passata fino a 25 MB: niente `react-native-quick-crypto` (21/12/2026). Resta `@noble` per il manifesto del backup e per i test, che verificano lo stesso formato.
 - Scrittura in due tempi (file temporaneo, rinomina, poi riga nel DB) e pulizia degli orfani all'avvio (§5.7 del modello dati).
 **Alternative scartate.**
 - *File come BLOB in SQLCipher*: DB enorme, backup non incrementale, memoria alta in lettura.
@@ -255,8 +255,8 @@
 - Il backup è fatto da un **manifesto** `.kbak` (ADR-06: dump cifrato con la chiave del backup, comprese le chiavi dei documenti) e dai **blob**: i file del vault **così come sono**, già cifrati, chiamati con l'hash SHA-256 del loro contenuto e messi in `Kinesis Backup/allegati/`.
 - **Incrementale**: si caricano solo i blob che non risultano in `backup_blob` (indice locale, ricostruibile elencando la cartella). Il manifesto si carica **per ultimo**, così un backup interrotto non lascia mai un manifesto che cita blob mancanti.
 - **Pulizia**: dopo un backup riuscito si cancellano i manifesti oltre i K conservati e i blob che nessun manifesto conservato cita.
-- **Ripristino**: manifesto → elenco dei blob → download con verifica dell'hash → vault temporaneo → sostituzione atomica insieme al DB.
-- **Export su file** (USB): un unico archivio ZIP non compresso con il manifesto e tutti i blob.
+- **Ripristino**: manifesto → copia dei blob nel vault con verifica dell'hash → copia di sicurezza dei dati attuali → sostituzione delle righe in un'unica transazione → pulizia dei file non più citati. I nomi sono casuali, quindi file vecchi e nuovi convivono senza bisogno di un vault temporaneo: se un passo fallisce, i dati attuali restano intatti.
+- **Export su file** (USB, "Scarica backup"): un unico `.kbak`, cioè il manifesto cifrato seguito dai file del vault uno dopo l'altro, nell'ordine e con le dimensioni elencate nel manifesto (campo `blobs`). Rispetto allo ZIP previsto all'inizio non serve una libreria in più e si scrive e si legge un documento alla volta, senza tenere in memoria l'intero backup. L'intestazione indica dove finisce il manifesto (`bodyLength`).
 - **Quota**: prima del caricamento `about.get` con `storageQuota`; avviso se lo spazio non basta.
 **Alternative scartate.**
 - *Un unico file cifrato con tutto dentro*: semplice, ma ogni backup ricarica tutto.
@@ -275,6 +275,14 @@
 - **Multipagina da fotocamera** (Should): unione delle foto in un PDF con `expo-print` (`printToFileAsync` da HTML con le immagini), poi cifratura e cancellazione del file temporaneo.
 **Criteri dello spike F.** Nessun file nella galleria né in cartelle condivise dopo lo scatto; EXIF e GPS assenti nel file salvato; apertura di un PDF di 10 MB in meno di 2 s; nessun file in chiaro rimasto in cache dopo la chiusura; `FLAG_SECURE` attivabile solo sulle schermate della cartella.
 **Conseguenze.** Uno o due moduli nativi in più (`expo-camera`, eventualmente `react-native-pdf`); il visualizzatore PDF interno è il punto più incerto.
+
+**Esito (21/12/2026).**
+- **Fotocamera** `expo-camera` in una finestra a schermo intero, più scatti di seguito; il file temporaneo si cancella appena letto. **Elaborazione** con `expo-image-manipulator` (decodifica già ridotta a 2.500 px, JPEG 80%, miniatura da 360 px); in più l'app toglie comunque dai JPEG i blocchi EXIF, XMP, IPTC e i commenti.
+- **PDF**: scelta la WebView con **pdf.js** (`assets/pdf/viewer.html`, generato da `npm run build:pdf-viewer` con decodificatori delle scansioni e font inclusi). Una Content Security Policy vieta ogni accesso alla rete e il documento passa solo in memoria, quindi non serve nessun file in chiaro, a differenza di `react-native-pdf`. La stessa pagina si prova nell'anteprima web.
+- **Screenshot**: `expo-screen-capture` attivo solo con la cartella aperta; i Modal di React Native ereditano `FLAG_SECURE`.
+- **Cartelle temporanee** dei moduli (`DocumentPicker`, `Camera`, `ImageManipulator`) e della condivisione: svuotate a ogni avvio, sblocco e blocco.
+- **Rinviato** (Should): unione delle foto in un solo PDF; le foto restano pagine di un unico documento.
+- **Da verificare sul tablet** con la nuova build: niente in galleria né in cache (`adb`), screenshot bloccati, tempi con un PDF da 10 MB.
 
 ## ADR-19 — Distribuzione e vendita
 

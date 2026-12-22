@@ -85,6 +85,7 @@ gantt
 - **Backup e ripristino con i documenti** (blob incrementali) e pulizia degli orfani all'avvio.
 - Aggiornamento di informativa e registro dei trattamenti a cura della titolare (RNF-PRI-04), **prima** di caricare documenti reali.
 - **RF:** RF-DOC-01…07, RF-SCH-01 CA3b, RF-BAK-02 CA3b/CA6. **RNF:** RNF-SEC-06, RNF-SEC-13…16, RNF-PRI-01…07, RNF-BAK-13…15, RNF-PERF-07.
+- **Stato (21/12/2026):** realizzati vault, fotocamera, importazione, ritaglio, elenco, visualizzatore, cestino, condivisione e backup su file con i documenti. Restano le verifiche del DoD sul dispositivo (serve una nuova build) e i blob su Google Drive (con la parte Drive di M3).
 - **DoD:** nessun file in chiaro sul dispositivo fuori dal vault (verifica con `adb` dopo scatto, importazione, visualizzazione e condivisione); EXIF e GPS assenti; backup con 500 documenti, interruzione a metà e ripresa; ripristino completo su un secondo dispositivo con il confronto degli hash; schermate della cartella non catturabili.
 - ✅ **Da qui in poi l'app può contenere documenti clinici reali.**
 

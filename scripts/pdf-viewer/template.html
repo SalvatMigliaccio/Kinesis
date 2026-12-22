@@ -1,0 +1,51 @@
+<!doctype html>
+<!-- File generato da scripts/build-pdf-viewer.mjs: non modificarlo a mano. -->
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Nessuna rete: il documento arriva solo dall'app, in memoria (RNF-SEC-14, ADR-18). -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:"
+    />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=5"
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #202124;
+      }
+      #pages {
+        padding: 8px 0;
+      }
+      .page {
+        position: relative;
+        margin: 0 auto 8px;
+        background: #fff;
+      }
+      .page canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="pages"></div>
+    <script type="module">
+      /*PDFJS*/
+    </script>
+    <script type="module">
+      /*WORKER*/
+    </script>
+    <script>
+      window.__resources = /*RESOURCES*/;
+    </script>
+    <script type="module">
+      /*VIEWER*/
+    </script>
+  </body>
+</html>

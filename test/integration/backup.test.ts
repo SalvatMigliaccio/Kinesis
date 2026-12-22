@@ -16,6 +16,7 @@ import { createTreatment } from '../../src/application/treatments';
 import { listAppointmentsBetween } from '../../src/data/repositories/appointments';
 import { countPatients, listPatients } from '../../src/data/repositories/patients';
 import { deriveKey, type KdfParams } from '../../src/infra/security/crypto';
+import { memoryVault } from '../support/memoryVault';
 import { createTestDatabase } from '../support/nodeSqlite';
 
 /** KDF leggera per i test: il formato è lo stesso, cambia solo il costo. */
@@ -28,7 +29,11 @@ function context(): AppContext {
   return { db: createTestDatabase().db, now, newId: makeIdGenerator(now, (n) => randomBytes(n)) };
 }
 
-async function depsFor(code: string, schemaVersion = 1): Promise<BackupDeps> {
+async function depsFor(
+  code: string,
+  schemaVersion = 1,
+  vault = memoryVault(),
+): Promise<BackupDeps> {
   const salt = new Uint8Array(randomBytes(16));
   const key = await deriveKey(code, salt, FAST_KDF);
   return {
@@ -36,6 +41,7 @@ async function depsFor(code: string, schemaVersion = 1): Promise<BackupDeps> {
     random: (n) => new Uint8Array(randomBytes(n)),
     schemaVersion,
     appVersion: '0.1.0',
+    vault,
   };
 }
 
@@ -76,7 +82,7 @@ describe('backup e ripristino', () => {
     expect(countPatients(ctx.db)).toBe(2);
 
     // …e il ripristino li riporta com'erano.
-    const header = inspectBackup(backup.bytes, 1);
+    const header = await inspectBackup(backup.bytes, 1);
     expect(header.ok && header.header.keyGeneration).toBe(3);
     const r = await restoreBackup(ctx, deps, backup.bytes, CODE);
     expect(r.ok).toBe(true);
@@ -121,7 +127,7 @@ describe('backup e ripristino', () => {
       ok: false,
       code: 'wrong_code_or_corrupted',
     });
-    expect(inspectBackup(new TextEncoder().encode('ciao'), 1)).toEqual({
+    expect(await inspectBackup(new TextEncoder().encode('ciao'), 1)).toEqual({
       ok: false,
       code: 'not_a_backup',
     });
@@ -132,7 +138,7 @@ describe('backup e ripristino', () => {
     const ctx = context();
     seed(ctx);
     const backup = await createBackup(ctx, await depsFor(CODE, 2));
-    expect(inspectBackup(backup.bytes, 1)).toEqual({ ok: false, code: 'schema_newer' });
+    expect(await inspectBackup(backup.bytes, 1)).toEqual({ ok: false, code: 'schema_newer' });
     expect(await restoreBackup(ctx, await depsFor(CODE, 1), backup.bytes, CODE)).toEqual({
       ok: false,
       code: 'schema_newer',

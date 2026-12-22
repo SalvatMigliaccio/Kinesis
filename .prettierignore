@@ -6,3 +6,6 @@ ios
 dist
 docs
 package-lock.json
+
+# Generato da scripts/build-pdf-viewer.mjs
+assets/pdf/viewer.html

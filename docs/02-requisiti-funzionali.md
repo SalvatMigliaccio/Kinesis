@@ -508,6 +508,7 @@ Nuovo appuntamento, nuovo piano, registra pagamento, anticipo o rata, aggiungi d
 ### RF-DOC-01 — Aggiunta di un documento da file
 **Priorità:** Must · **Milestone:** M6
 - **CA1** Dalla scheda paziente → Cartella clinica, "Aggiungi documento" → "Da file" apre il selettore di sistema (archivio del tablet, Drive, download) e accetta **PDF** e **immagini** (JPEG, PNG, HEIC/HEIF convertite in JPEG). Si possono scegliere più file insieme.
+- **CA1b** Più foto scelte insieme diventano un unico documento, più PDF documenti separati; un interruttore permette di cambiare. Il tipo si riconosce dal contenuto del file, non dal nome.
 - **CA2** Dimensione massima per file: 25 MB (⚠️ A-41); un file più grande viene rifiutato con un messaggio chiaro.
 - **CA3** Dopo l'importazione l'app conserva **solo la copia cifrata** nel proprio spazio privato (RNF-SEC-13). Il file originale nel selettore non viene toccato: l'app ricorda che, se è un documento sensibile, conviene cancellarlo dall'archivio del tablet.
 

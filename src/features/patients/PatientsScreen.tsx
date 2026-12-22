@@ -4,13 +4,23 @@
  */
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { FlatList, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { lazy, Suspense, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 import { archivePatient, deletePatient, unarchivePatient } from '../../application/patients';
 import { openBalances, patientAccount } from '../../application/payments';
 import { patientPlans } from '../../application/plans';
 import { appContext, runCommand } from '../../application/runtime';
+import { countDocuments } from '../../data/repositories/documents';
 import { listPatientAppointments } from '../../data/repositories/appointments';
 import {
   countPatients,
@@ -59,6 +69,9 @@ import { useLayout } from '../shared/useLayout';
 import { usePersonTerm } from '../shared/usePersonTerm';
 import { PatientForm } from './PatientForm';
 import { PatientHistory } from './PatientHistory';
+
+// Caricata solo quando serve: usa fotocamera e visualizzatore, assenti nelle build più vecchie.
+const RecordsTab = lazy(() => import('../records/RecordsTab'));
 
 const NEW = 'new';
 
@@ -187,6 +200,7 @@ function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () =
     () => patientPlans(appContext(), patient.id).find((d) => d.plan.status === 'active'),
     [patient.id],
   );
+  const documents = useDbQuery(['document'], (db) => countDocuments(db, patient.id), [patient.id]);
   const [notice, setNotice] = useState<string | null>(null);
   const archived = !!patient.archivedAt;
   const nowIso = new Date().toISOString();
@@ -298,7 +312,9 @@ function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () =
               style={[styles.tab, tab === k && styles.tabActive]}
             >
               <Text style={[styles.tabText, tab === k && styles.tabTextActive]}>
-                {it.patients.tabs[k]}
+                {k === 'records' && documents > 0
+                  ? it.documents.tabCount(documents)
+                  : it.patients.tabs[k]}
               </Text>
             </Pressable>
           ))}
@@ -313,7 +329,9 @@ function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () =
         ) : tab === 'plans' ? (
           <PlansTab key={patient.id} patientId={patient.id} />
         ) : tab === 'records' ? (
-          <Body muted>{it.patients.tabComing.records}</Body>
+          <Suspense fallback={<ActivityIndicator color={colors.primary} />}>
+            <RecordsTab key={patient.id} patientId={patient.id} />
+          </Suspense>
         ) : editing ? (
           <>
             <PatientForm

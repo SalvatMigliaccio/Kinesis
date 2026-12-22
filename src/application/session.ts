@@ -87,7 +87,30 @@ function enterUnlocked(dbKey: string) {
   }
 }
 
+/** Selettori di file, condivisione e simili in corso: aprono un'altra app sopra la nostra. */
+let externalActivities = 0;
+
 export const session = {
+  /**
+   * Scegliere un file da Drive può richiedere più dei 30 secondi concessi in background: finché
+   * dura l'operazione avviata dall'utente vale il tempo di inattività, poi si torna alla regola
+   * normale.
+   */
+  async duringExternalActivity<T>(run: () => Promise<T>): Promise<T> {
+    externalActivities++;
+    try {
+      return await run();
+    } finally {
+      externalActivities--;
+      session.touch();
+    }
+  },
+
+  /** Quanto si può restare in background prima del blocco. */
+  backgroundGraceMs(): number {
+    return externalActivities > 0 ? sessionStore.getState().lockTimeoutMs : BACKGROUND_GRACE_MS;
+  },
+
   async start() {
     // Nel browser il database (wa-sqlite) richiede l'isolamento cross-origin: lo dà solo il proxy
     // di `npm run web:preview` (porta 8082), non il server di Expo sulla 8081.

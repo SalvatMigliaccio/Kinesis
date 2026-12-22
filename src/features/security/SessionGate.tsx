@@ -5,12 +5,8 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
 
-import {
-  BACKGROUND_GRACE_MS,
-  session,
-  webDevPreview,
-  type SessionState,
-} from '../../application/session';
+import { clearDocumentTempFiles, maintainDocuments } from '../../application/documentActions';
+import { session, webDevPreview, type SessionState } from '../../application/session';
 import { it } from '../../i18n/it';
 import { Body, Button, Screen, Title } from '../../ui/components';
 import { colors } from '../../ui/theme';
@@ -53,7 +49,7 @@ function GateContent({ children }: { children: ReactNode }) {
       if (state === 'active') {
         const since = backgroundSince.current;
         backgroundSince.current = null;
-        if (since !== null && Date.now() - since > BACKGROUND_GRACE_MS) session.lock();
+        if (since !== null && Date.now() - since > session.backgroundGraceMs()) session.lock();
         else session.touch();
       } else {
         backgroundSince.current ??= Date.now();
@@ -65,6 +61,12 @@ function GateContent({ children }: { children: ReactNode }) {
       clearInterval(timer);
     };
   }, []);
+
+  // Nessuna copia in chiaro dei documenti sopravvive al blocco o a una chiusura improvvisa.
+  useEffect(() => {
+    if (status === 'unlocked') void maintainDocuments();
+    else if (status === 'locked') clearDocumentTempFiles();
+  }, [status]);
 
   switch (status) {
     case 'starting':

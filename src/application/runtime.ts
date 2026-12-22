@@ -26,6 +26,7 @@ export const dataVersionStore = createStore<DataVersions>(() => ({
   payment: 0,
   calendar_closure: 0,
   treatment_plan: 0,
+  document: 0,
 }));
 
 export function notifyChanged(...tables: TableName[]): void {
@@ -34,6 +35,11 @@ export function notifyChanged(...tables: TableName[]): void {
     for (const t of tables) next[t] = v[t] + 1;
     return next;
   });
+}
+
+/** Dopo un ripristino cambia tutto. */
+export function notifyAllChanged(): void {
+  notifyChanged(...(Object.keys(dataVersionStore.getState()) as TableName[]));
 }
 
 /** Esegue un caso d'uso e segnala le tabelle che può aver modificato. */

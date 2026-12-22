@@ -49,7 +49,14 @@ export function DownloadBackupButton({ variant = 'primary' }: { variant?: 'prima
     setMessage(null);
     try {
       const r = await exportBackupToFile();
-      setMessage(r.ok && r.fileName ? b.downloaded(r.fileName) : b.shareUnavailable);
+      setMessage(
+        [
+          r.ok ? b.downloaded(r.fileName) : b.shareUnavailable,
+          r.missingFiles ? b.missingFiles(r.missingFiles) : null,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
     } catch {
       setMessage(b.errors.generic);
     } finally {
@@ -90,15 +97,23 @@ function RestoreSection() {
     else if (r.code !== 'cancelled') setError(b.errors[r.code]);
   }
 
+  /** Lascia il file scelto e ne cancella la copia in cache. */
+  function discard() {
+    picked?.release();
+    setPicked(null);
+  }
+
   async function restore() {
     if (!picked) return;
     setBusy(true);
     setError(null);
     try {
-      const r = await restoreFromFile(picked.bytes, code);
+      const r = await restoreFromFile(picked.source, code);
       if (r.ok) {
-        setDone(b.restored(r.counts.patient ?? 0, r.counts.appointment ?? 0));
-        setPicked(null);
+        setDone(
+          b.restored(r.counts.patient ?? 0, r.counts.appointment ?? 0, r.counts.document ?? 0),
+        );
+        discard();
         setCode('');
       } else setError(b.errors[r.code]);
     } catch {
@@ -143,7 +158,7 @@ function RestoreSection() {
                 onConfirm={() => void restore()}
               />
             )}
-            <Button label={b.cancel} variant="text" onPress={() => setPicked(null)} />
+            <Button label={b.cancel} variant="text" onPress={discard} />
           </Row>
         </>
       ) : (

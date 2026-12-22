@@ -267,15 +267,16 @@ flowchart LR
     ROW --> MAN[Backup: manifesto cifrato]
 ```
 
-- **`infra/vault`**: scrittura in due tempi (temporaneo → rinomina → riga nel DB), lettura e decifratura, eliminazione, **pulizia all'avvio** (orfani e righe con file mancante), elenco dei blob per il backup.
+- **`infra/documents`** (`vault`, `vaultStorage`, `vaultCipher`, `media`): scrittura in due tempi (temporaneo → rinomina → riga nel DB), lettura e decifratura, eliminazione, **pulizia all'avvio** (orfani e righe con file mancante), elenco dei blob per il backup.
 - **`application/documents`**: casi d'uso `addDocument`, `updateDocument`, `trashDocument`, `restoreDocument`, `purgeTrash`, `shareDocument`, `exportPatientRecord`; ognuno registra l'evento in `document_event` (Could).
 - **Protezione delle schermate**: un hook `useSecureScreen()` attiva `FLAG_SECURE` (Android) e la copertura in background (iOS) solo mentre una schermata della cartella è montata (RNF-SEC-06, A-43). Il `SessionGate` chiude il visualizzatore e rilascia i dati decifrati al blocco.
-- **Memoria**: i file fino a 25 MB si decifrano in un'unica passata; oltre i 5 MB lo spike C/F verifica i tempi e decide se cifrare a blocchi.
+- **Memoria**: i file fino a 25 MB si cifrano e decifrano in un'unica passata con l'AES-GCM nativo di `expo-crypto`.
+- **App esterne**: mentre è aperto il selettore di file o il menu di condivisione, il blocco in background aspetta il tempo di inattività invece dei 30 secondi (`session.duringExternalActivity`), altrimenti scegliere un file da Drive farebbe perdere il lavoro.
 
 ## 9. Backup e ripristino
 
 
-> **v0.2 (documenti):** il backup diventa **manifesto + blob** (ADR-17). `runBackup` carica prima i blob mancanti (confronto con `backup_blob`, upload *resumable*, ripresa dopo un'interruzione), poi il manifesto; la pulizia elimina i manifesti oltre K e i blob non più citati. `restoreBackup` scarica i blob citati dal manifesto, ne verifica l'hash e li mette in un vault temporaneo che sostituisce quello attuale insieme al DB (§9.4).
+> **v0.2 (documenti):** il backup diventa **manifesto + blob** (ADR-17). `runBackup` carica prima i blob mancanti (confronto con `backup_blob`, upload *resumable*, ripresa dopo un'interruzione), poi il manifesto; la pulizia elimina i manifesti oltre K e i blob non più citati. `restoreBackup` scarica i blob citati dal manifesto, ne verifica l'hash e li copia nel vault accanto a quelli attuali; dopo la sostituzione delle righe i file non più citati si cancellano (§9.4, ADR-17). **Oggi** è realizzato il backup su file; la parte Drive riusa lo stesso elenco di blob.
 
 ### 9.1 Componenti
 | Componente | Responsabilità |
