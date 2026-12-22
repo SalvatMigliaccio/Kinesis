@@ -4,11 +4,12 @@
  */
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, usePathname, type Href } from 'expo-router';
-import { useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { exportBackupToFile } from '../../application/backupActions';
+import { refreshDriveAccount, saveBackupToDrive } from '../../application/driveBackup';
 import { daysSince } from '../../domain/backup';
 import { formatLocalDateShort, instantToLocalDate } from '../../domain/time';
 import { it } from '../../i18n/it';
@@ -21,7 +22,7 @@ import {
   SIDEBAR_WIDTH,
   spacing,
 } from '../../ui/theme';
-import { healthTone, useBackupStatus } from '../backup/BackupCard';
+import { healthTone, useBackupStatus, useDrive } from '../backup/BackupCard';
 import { AppLogo } from '../shared/AppLogo';
 import { useLayout } from '../shared/useLayout';
 import { usePersonTerm } from '../shared/usePersonTerm';
@@ -75,11 +76,30 @@ function SideItem({ item, pathname }: { item: NavItem; pathname: string }) {
   );
 }
 
-/** Stato del backup in fondo al menu (mockup): data dell'ultimo e "Scarica backup". */
+/**
+ * Stato del backup in fondo al menu (mockup): data dell'ultimo e "Scarica backup", oppure
+ * "Salva su Drive" se l'account Google è collegato (C-12: sempre un tocco dell'utente).
+ */
 function BackupBox() {
   const status = useBackupStatus();
   const tone = healthTone(status.health);
+  const drive = useDrive();
+  const toDrive = drive.status === 'connected';
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void refreshDriveAccount();
+  }, []);
+  function run() {
+    setBusy(true);
+    setError(null);
+    const done = toDrive
+      ? saveBackupToDrive().then((r) => {
+          if (!r.ok) setError(it.backup.drive.errors[r.code]);
+        })
+      : exportBackupToFile().then(() => {});
+    void done.catch(() => setError(it.backup.drive.errors.generic)).finally(() => setBusy(false));
+  }
   return (
     <View style={[styles.backupBox, status.health !== 'ok' && { backgroundColor: tone.bg }]}>
       <Text style={styles.backupLabel}>{it.home.backupLast}</Text>
@@ -91,17 +111,12 @@ function BackupBox() {
             )
           : it.home.backupNever}
       </Text>
-      <Pressable
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={() => {
-          setBusy(true);
-          void exportBackupToFile().finally(() => setBusy(false));
-        }}
-        hitSlop={6}
-      >
-        <Text style={styles.backupLink}>{busy ? it.backup.downloading : it.home.backupNow}</Text>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={run} hitSlop={6}>
+        <Text style={styles.backupLink}>
+          {busy ? it.backup.downloading : toDrive ? it.home.backupToDrive : it.home.backupNow}
+        </Text>
       </Pressable>
+      {error ? <Text style={[styles.backupLabel, { color: colors.danger }]}>{error}</Text> : null}
     </View>
   );
 }

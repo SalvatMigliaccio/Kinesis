@@ -34,3 +34,16 @@ export function backupFileName(at: Date): string {
     at.getHours(),
   )}${p(at.getMinutes())}.kbak`;
 }
+
+/** Backup conservati su Google Drive: dopo un salvataggio riuscito si eliminano i più vecchi. */
+export const DRIVE_BACKUPS_KEPT = 10;
+
+/** I backup da eliminare per tenerne solo `keep`, i più recenti per data di creazione. */
+export function backupsToPrune<T extends { createdAt: string }>(
+  files: readonly T[],
+  keep = DRIVE_BACKUPS_KEPT,
+): T[] {
+  return [...files]
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    .slice(Math.max(0, keep));
+}

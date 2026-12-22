@@ -57,12 +57,14 @@
           "barcodeScannerEnabled": false
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "@react-native-google-signin/google-signin"
     ],
     "experiments": {
       "typedRoutes": true
     },
     "extra": {
+      "googleWebClientId": "90800685934-9onu90h6u1ts9ssib95nv9dpuir0loh3.apps.googleusercontent.com",
       "router": {
         "asyncRoutes": {
           "web": true

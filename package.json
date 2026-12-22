@@ -11,6 +11,7 @@
     "@legendapp/list": "^3.9.1",
     "@noble/ciphers": "^2.4.0",
     "@noble/hashes": "^2.4.0",
+    "@react-native-google-signin/google-signin": "^17.0.0",
     "@super-calendar/native": "^2.23.0",
     "date-fns": "^4.4.0",
     "drizzle-orm": "^0.45.4",

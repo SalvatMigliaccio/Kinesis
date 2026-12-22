@@ -86,6 +86,7 @@ export const it = {
     backupDays: (date: string, days: number) =>
       `${date} · ${days === 0 ? 'oggi' : days === 1 ? 'ieri' : `${days} giorni fa`}`,
     backupNow: 'Scarica backup',
+    backupToDrive: 'Salva su Google Drive',
   },
   nav: {
     menu: 'Menu principale',
@@ -750,9 +751,47 @@ export const it = {
     downloading: 'Preparo il backup…',
     downloaded: (name: string) => `Backup pronto: ${name}.`,
     shareUnavailable: 'La condivisione dei file non è disponibile su questo dispositivo.',
-    driveSoon:
-      'Presto potrai collegare il tuo account Google e salvare il backup su Google Drive con un tocco.',
-    restoreTitle: 'Ripristina da un file',
+    drive: {
+      title: 'Google Drive',
+      intro:
+        'Collega il tuo account Google per salvare il backup sul tuo Drive con un tocco. L’app vede solo i file che crea lei (cartella «Kinesis Backup»); il backup resta cifrato e Google non può leggerlo.',
+      unavailable: 'Il backup su Google Drive è disponibile nell’app sul tablet.',
+      connect: 'Collega Google Drive',
+      connecting: 'Collegamento…',
+      connectedAs: (email: string) => `Collegato come ${email}`,
+      disconnect: 'Scollega',
+      disconnectConfirm: 'Conferma: scollega',
+      disconnectHint: 'I backup già salvati restano nel tuo Drive.',
+      save: 'Salva su Google Drive',
+      saving: (percent: number | null) =>
+        percent === null ? 'Preparo il backup…' : `Caricamento su Drive… ${percent}%`,
+      saved: (name: string) => `Backup salvato su Google Drive: ${name}.`,
+      keepHint: 'Su Drive restano gli ultimi 10 backup: i più vecchi vengono eliminati.',
+      pick: 'Scegli da Google Drive',
+      listTitle: 'Backup su Google Drive',
+      loading: 'Cerco i backup sul tuo Drive…',
+      empty: 'Sul tuo Drive non ci sono ancora backup di Kinesis.',
+      item: (date: string, size: string) => `${date} · ${size}`,
+      choose: 'Usa questo',
+      downloading: (percent: number) => `Scarico da Drive… ${percent}%`,
+      close: 'Chiudi',
+      errors: {
+        not_connected: 'Collega prima il tuo account Google.',
+        auth: 'Google ha chiesto di nuovo l’accesso: scollega e ricollega Google Drive.',
+        quota: 'Il tuo Google Drive è pieno: libera spazio e riprova.',
+        network: 'Connessione assente o instabile. Riprova quando sei online.',
+        size_mismatch: 'Il caricamento non è andato a buon fine. Riprova.',
+        not_found: 'Il backup non si trova più sul tuo Drive.',
+        disk_full: 'Sul tablet non c’è abbastanza spazio per scaricare il backup.',
+        developer_error:
+          'L’app non è ancora registrata correttamente presso Google (impronta SHA-1 o pacchetto). Avvisa lo sviluppatore.',
+        play_services: 'Servono i Google Play Services aggiornati su questo tablet.',
+        scope_denied: 'Senza il permesso su Google Drive non si può salvare il backup.',
+        not_configured: 'Il backup su Google Drive non è configurato in questa versione.',
+        generic: 'Qualcosa è andato storto con Google Drive. Riprova.',
+      },
+    },
+    restoreTitle: 'Ripristina un backup',
     restoreIntro:
       'Sostituisce tutti i dati di questo tablet con quelli del backup. Prima viene salvata una copia di sicurezza dei dati attuali.',
     pick: 'Scegli il file di backup',

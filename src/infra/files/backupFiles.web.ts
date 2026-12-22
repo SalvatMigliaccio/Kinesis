@@ -42,6 +42,24 @@ export async function pickBackupFile(): Promise<PickedBackup | null> {
   };
 }
 
+export async function receiveBackupFile(
+  fileName: string,
+  _sizeBytes: number,
+  write: WriteContent,
+): Promise<PickedBackup> {
+  const parts: Uint8Array[] = [];
+  await write(async (bytes) => {
+    parts.push(bytes);
+  });
+  const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    all.set(p, at);
+    at += p.length;
+  }
+  return { name: fileName, source: bytesSource(all), release: () => {} };
+}
+
 export async function saveLocalSafetyCopy(
   _write: WriteContent,
   _fileName: string,

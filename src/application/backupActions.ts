@@ -28,7 +28,8 @@ import { security, session } from './session';
 
 export const SCHEMA_VERSION = latestVersion(migrations);
 
-function deps(): BackupDeps {
+/** Dipendenze del backup sul dispositivo (anche per il backup su Drive). */
+export function backupDeps(): BackupDeps {
   return {
     backupKey: () => security.backupKey(),
     random: secureRandomBytes,
@@ -39,7 +40,7 @@ function deps(): BackupDeps {
 }
 
 const writer = (backup: CreatedBackup) => (sink: BackupSink) =>
-  writeBackup(backup, deps().vault, sink);
+  writeBackup(backup, backupDeps().vault, sink);
 
 /** Crea il backup e apre la condivisione (o lo scarica, nell'anteprima web). */
 export async function exportBackupToFile(): Promise<{
@@ -48,7 +49,7 @@ export async function exportBackupToFile(): Promise<{
   missingFiles: number;
 }> {
   const ctx = appContext();
-  const backup = await createBackup(ctx, deps());
+  const backup = await createBackup(ctx, backupDeps());
   let ok = false;
   try {
     ok = await session.duringExternalActivity(() =>
@@ -94,7 +95,7 @@ export async function pickBackupToRestore(): Promise<PickedBackupFile> {
  * dati sostituiti viene salvato in locale; dove non si può (anteprima web) viene scaricato.
  */
 export async function restoreFromFile(source: ByteSource, code: string): Promise<RestoreResult> {
-  const result = await restoreBackup(appContext(), deps(), source, code, async (safety) => {
+  const result = await restoreBackup(appContext(), backupDeps(), source, code, async (safety) => {
     const name = safety.fileName.replace('kinesis-backup', 'kinesis-prima-del-ripristino');
     if (!(await saveLocalSafetyCopy(writer(safety), name, safety.sizeBytes)))
       await shareBackupFile(writer(safety), name);

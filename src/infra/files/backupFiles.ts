@@ -54,10 +54,13 @@ export async function pickBackupFile(): Promise<PickedBackup | null> {
   const result = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
   const asset = result.canceled ? undefined : result.assets[0];
   if (!asset) return null;
-  const file = new File(asset.uri);
+  return openForReading(new File(asset.uri), asset.name);
+}
+
+function openForReading(file: File, name: string): PickedBackup {
   const handle = file.open(FileMode.ReadOnly);
   return {
-    name: asset.name,
+    name,
     source: {
       size: handle.size ?? 0,
       async read(offset, length) {
@@ -70,6 +73,22 @@ export async function pickBackupFile(): Promise<PickedBackup | null> {
       if (file.exists) file.delete();
     },
   };
+}
+
+/**
+ * Riceve un backup scaricato (da Google Drive) nella cache e lo apre come un file scelto:
+ * stesso percorso del ripristino da file. Se non c'è spazio, lancia `disk_full`.
+ */
+export async function receiveBackupFile(
+  fileName: string,
+  sizeBytes: number,
+  write: WriteContent,
+): Promise<PickedBackup> {
+  // Serve spazio per il file e poi, durante il ripristino, per i documenti estratti.
+  if (Paths.availableDiskSpace < sizeBytes * 2.1) throw new Error('disk_full');
+  const file = new File(Paths.cache, fileName);
+  await writeFile(file, write);
+  return openForReading(file, fileName);
 }
 
 /** Copia di sicurezza nella memoria privata dell'app; tiene solo le ultime `LOCAL_COPIES`. */

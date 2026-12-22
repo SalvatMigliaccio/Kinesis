@@ -1,6 +1,8 @@
 # Guida — Progetto Google Cloud per il backup su Google Drive
 
-> Stato: 12/12/2026. Da fare **una volta sola**, dallo sviluppatore. Serve a registrare l'app Kinesis presso Google; ogni utente poi collega **il proprio** account Google e salva i backup nel **proprio** Drive (C-12, C-13, ADR-11). Il progetto non dà accesso ai dati degli utenti.
+> Stato: 22/12/2026 — **progetto creato**: Drive API attiva, `drive.file` tra gli ambiti non sensibili, client Android (EAS) e client Web creati, app in test. ID client Web in `app.json` → `extra.googleWebClientId`. Prossimo passo: pubblicazione in produzione (passo 8) quando le prove sul tablet funzionano.
+>
+> Da fare **una volta sola**, dallo sviluppatore. Serve a registrare l'app Kinesis presso Google; ogni utente poi collega **il proprio** account Google e salva i backup nel **proprio** Drive (C-12, C-13, ADR-11). Il progetto non dà accesso ai dati degli utenti.
 >
 > I nomi dei menu vengono dalle pagine di aiuto di Google (console "Google Auth Platform") e possono cambiare leggermente nell'interfaccia: se una voce non c'è con lo stesso nome, cerca quella con il significato più vicino.
 
@@ -133,10 +135,10 @@ Quando le prove funzionano e l'informativa privacy è online:
 
 ## 10. Cosa farò io dopo
 
-1. Aggiungere la libreria di accesso Google e il suo plugin in `app.json` (richiede una nuova build di sviluppo: non funziona in Expo Go).
-2. "Collega Google Drive" / "Scollega" in Impostazioni → Backup.
-3. "Salva su Google Drive": crea la cartella "Kinesis Backup", carica il backup cifrato, verifica il checksum, tiene le ultime 10 copie.
-4. Ripristino dall'**elenco dei backup su Drive**.
+1. ✅ Aggiungere la libreria di accesso Google e il suo plugin in `app.json` (richiede una nuova build di sviluppo: non funziona in Expo Go).
+2. ✅ "Collega Google Drive" / "Scollega" in Impostazioni → Backup.
+3. ✅ "Salva su Google Drive": crea la cartella "Kinesis Backup", carica il backup cifrato, verifica la dimensione su Drive (l'integrità la controllano il tag AES-GCM e gli hash dei documenti al ripristino), tiene le ultime 10 copie.
+4. ✅ Ripristino dall'**elenco dei backup su Drive**.
 5. Prova sul tablet: collegamento, salvataggio, disinstallazione e reinstallazione, ripristino da Drive (DoD della M3).
 
 ## Note da verificare durante le prove
