@@ -1,4 +1,11 @@
-import { buildIncomeExport, incomeCsv, slug } from './incomeExport';
+import {
+  ADVANCE_LABEL,
+  buildIncomeExport,
+  incomeCsv,
+  REFUND_LABEL,
+  slug,
+  type ExportPayment,
+} from './incomeExport';
 import { buildReport, periodBuckets, sortPatientRows, type ReportPayment } from './reports';
 import { periodContaining } from './time';
 
@@ -98,42 +105,99 @@ describe('resoconti', () => {
 });
 
 describe('esportazione degli incassi', () => {
-  const payments = [
-    pay('2026-11-03', 4500, ['p1', 'Mario', 'Rossi']),
-    pay('2026-10-20', 6000, ['p2', 'Laura', 'Bianchi']),
-    pay('2026-10-20', 4000, ['p3', 'Anna', 'Àlvarez']),
-    pay('2026-12-01', 500, ['p1', 'Mario', 'Rossi'], 'cash', 'refund'),
+  const alloc = (itemId: string, startAt: string, amountCents: number, name = 'Tecarterapia') => ({
+    itemId,
+    startAt,
+    treatmentName: name,
+    amountCents,
+  });
+  const payments: ExportPayment[] = [
+    {
+      ...pay('2026-11-03', 9000, ['p1', 'Mario', 'Rossi'], 'card'),
+      allocations: [
+        alloc('b', '2026-11-03T09:00:00Z', 4500),
+        alloc('a', '2026-10-27T08:30:00Z', 4500),
+      ],
+    },
+    { ...pay('2026-11-20', 3000, ['p1', 'Mario', 'Rossi']), allocations: [] },
+    {
+      ...pay('2026-10-20', 6000, ['p2', 'Laura', 'Bianchi'], 'bank_transfer'),
+      allocations: [alloc('c', '2026-10-20T15:00:00Z', 6000, 'Massaggio')],
+    },
+    {
+      ...pay('2026-10-20', 4000, ['p3', 'Anna', 'Àlvarez']),
+      allocations: [alloc('d', '2026-10-13T07:00:00Z', 4000)],
+    },
+    { ...pay('2026-12-01', 500, ['p1', 'Mario', 'Rossi'], 'cash', 'refund'), allocations: [] },
   ];
 
-  it('trimestre: righe per data, subtotali per mese e totale; nome del file', () => {
+  it('trimestre: una riga per prestazione con data e ora, accorpato per paziente', () => {
     const data = buildIncomeExport(periodContaining('quarter', '2026-11-15'), payments, null);
-    expect(data.rows).toEqual([
-      { type: 'payment', patient: 'Àlvarez Anna', amountCents: 4000 },
-      { type: 'payment', patient: 'Bianchi Laura', amountCents: 6000 },
-      { type: 'subtotal', label: 'Totale ottobre 2026', amountCents: 10000 },
-      { type: 'payment', patient: 'Rossi Mario', amountCents: 4500 },
-      { type: 'subtotal', label: 'Totale novembre 2026', amountCents: 4500 },
-      { type: 'payment', patient: 'Rossi Mario', amountCents: -500 },
-      { type: 'subtotal', label: 'Totale dicembre 2026', amountCents: -500 },
-      { type: 'total', label: 'Totale T4 2026', amountCents: 14000 },
+    expect(data).toMatchObject({
+      payments: 5,
+      services: 4,
+      patients: 3,
+      totalCents: 21500,
+      fileBase: 'incassi_t4-2026',
+      bucketKind: 'month',
+    });
+    expect(
+      data.lines.map((l) => [
+        l.paidOn,
+        l.patient,
+        l.service,
+        l.serviceOn,
+        l.serviceTime,
+        l.amountCents,
+      ]),
+    ).toEqual([
+      ['2026-10-20', 'Àlvarez Anna', 'Tecarterapia', '2026-10-13', '09:00', 4000],
+      ['2026-10-20', 'Bianchi Laura', 'Massaggio', '2026-10-20', '17:00', 6000],
+      ['2026-11-03', 'Rossi Mario', 'Tecarterapia', '2026-10-27', '09:30', 4500],
+      ['2026-11-03', 'Rossi Mario', 'Tecarterapia', '2026-11-03', '10:00', 4500],
+      ['2026-11-20', 'Rossi Mario', ADVANCE_LABEL, null, null, 3000],
+      ['2026-12-01', 'Rossi Mario', REFUND_LABEL, null, null, -500],
     ]);
-    expect(data).toMatchObject({ payments: 4, totalCents: 14000, fileBase: 'incassi_t4-2026' });
+    expect(data.byPatient.map((p) => [p.patient, p.payments, p.services, p.totalCents])).toEqual([
+      ['Rossi Mario', 3, 2, 11500],
+      ['Bianchi Laura', 1, 1, 6000],
+      ['Àlvarez Anna', 1, 1, 4000],
+    ]);
+    expect(data.byPatient[0]!.lines).toHaveLength(4);
+    expect(data.byPatient[0]!.share).toBeCloseTo(11500 / 21500);
+    expect(data.buckets).toEqual([
+      { label: 'ottobre 2026', payments: 2, totalCents: 10000 },
+      { label: 'novembre 2026', payments: 2, totalCents: 12000 },
+      { label: 'dicembre 2026', payments: 1, totalCents: -500 },
+    ]);
+    expect(data.byMethod.map((m) => [m.method, m.payments, m.totalCents])).toEqual([
+      ['cash', 3, 6500],
+      ['card', 1, 9000],
+      ['bank_transfer', 1, 6000],
+    ]);
   });
 
-  it('mese senza subtotali, un solo paziente, CSV per Excel in italiano', () => {
+  it('mese per settimane, un solo paziente, CSV per Excel in italiano', () => {
     const data = buildIncomeExport(periodContaining('month', '2026-10-01'), payments, {
       firstName: 'Anna',
       lastName: 'Àlvarez',
     });
     expect(data.fileBase).toBe('incassi_ottobre-2026_alvarez-anna');
+    expect(data.bucketKind).toBe('week');
+    expect(data.buckets[0]!.label).toBe('01/10–04/10');
     expect(buildIncomeExport(periodContaining('year', '2026-01-01'), [], null).fileBase).toBe(
       'incassi_2026',
     );
     const csv = incomeCsv(data);
-    expect(csv.startsWith('\uFEFFPaziente;Importo (€)\r\n')).toBe(true);
-    expect(csv).toContain('Àlvarez Anna;40,00\r\n');
-    expect(csv).toContain('Totale ottobre 2026;100,00\r\n');
-    expect(csv).not.toContain('subtotal');
+    expect(
+      csv.startsWith(
+        '\uFEFFData incasso;Paziente;Prestazione;Data prestazione;Ora;Metodo;Importo (€)\r\n',
+      ),
+    ).toBe(true);
+    expect(csv).toContain(
+      '20/10/2026;Àlvarez Anna;Tecarterapia;13/10/2026;09:00;Contanti;40,00\r\n',
+    );
+    expect(csv).toContain('Totale ottobre 2026;;;;;;100,00\r\n');
     expect(slug('D’Amico; "Lùca"')).toBe('d-amico-luca');
   });
 });

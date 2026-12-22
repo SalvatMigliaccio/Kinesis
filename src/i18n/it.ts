@@ -619,7 +619,7 @@ export const it = {
       close: 'Chiudi',
       failed: 'Non è stato possibile creare il file. Riprova.',
       contentNote:
-        'Il file contiene paziente e importo di ogni pagamento, con i subtotali per mese su trimestre e anno. Nessun dato della cartella clinica.',
+        'Excel: riepilogo con grafici e totali per paziente, elenco degli incassi con data e ora delle prestazioni, e un foglio per paziente. Nessun dato della cartella clinica.',
       previous: (label: string) => `Periodo precedente: ${label}`,
     },
   },

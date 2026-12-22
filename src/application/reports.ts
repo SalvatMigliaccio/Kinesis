@@ -4,9 +4,17 @@
  */
 import { getPatient } from '../data/repositories/patients';
 import { listPatientPayments } from '../data/repositories/payments';
-import { doneVisitsBetween, paymentsBetween } from '../data/repositories/reports';
-import { buildIncomeExport, incomeCsv, type IncomeExport } from '../domain/incomeExport';
-import { formatEuro } from '../domain/money';
+import {
+  allocationsOfPayments,
+  doneVisitsBetween,
+  paymentsBetween,
+} from '../data/repositories/reports';
+import {
+  buildIncomeExport,
+  incomeCsv,
+  type ExportAllocation,
+  type IncomeExport,
+} from '../domain/incomeExport';
 import {
   buildReport,
   signedAmount,
@@ -21,8 +29,8 @@ import {
   type Period,
 } from '../domain/time';
 import { buildPdf } from '../infra/export/pdf';
-import { buildXlsx } from '../infra/export/xlsx';
 import type { AppContext } from './context';
+import { incomePdfRows, incomeWorkbook } from './incomeWorkbook';
 import { toCollectList } from './payments';
 import { getProfile } from './settings';
 
@@ -93,7 +101,21 @@ export function incomeExportPreview(
   patientId: string | null,
 ): IncomeExport {
   const patient = patientId ? (getPatient(ctx.db, patientId) ?? null) : null;
-  return buildIncomeExport(period, payments(ctx, period, patientId ?? undefined), patient);
+  const list = payments(ctx, period, patientId ?? undefined);
+  const byPayment = new Map<string, ExportAllocation[]>();
+  for (const { paymentId, ...a } of allocationsOfPayments(
+    ctx.db,
+    list.map((p) => p.id),
+  )) {
+    const mine = byPayment.get(paymentId);
+    if (mine) mine.push(a);
+    else byPayment.set(paymentId, [a]);
+  }
+  return buildIncomeExport(
+    period,
+    list.map((p) => ({ ...p, allocations: byPayment.get(p.id) ?? [] })),
+    patient,
+  );
 }
 
 /** Il file nel formato scelto (CA3, CA4). */
@@ -105,38 +127,24 @@ export function incomeExportFile(
 ): { bytes: Uint8Array; fileName: string; mimeType: string; data: IncomeExport } {
   const data = incomeExportPreview(ctx, period, patientId);
   const fileName = `${data.fileBase}.${format}`;
+  const profile = getProfile(ctx);
+  const owner = profile.studioName || profile.fullName || 'Kinesis';
+  const createdOn = instantToLocalDate(ctx.now());
   let bytes: Uint8Array;
   if (format === 'csv') bytes = new TextEncoder().encode(incomeCsv(data));
-  else if (format === 'xlsx')
-    bytes = buildXlsx(
-      data.title,
-      ['Paziente', 'Importo'],
-      data.rows.map((r) => ({
-        text: r.type === 'payment' ? r.patient : r.label,
-        cents: r.amountCents,
-        bold: r.type !== 'payment',
-      })),
-    );
-  else {
-    const profile = getProfile(ctx);
-    const created = formatItalianDate(instantToLocalDate(ctx.now()));
+  else if (format === 'xlsx') bytes = incomeWorkbook(data, { owner, createdOn });
+  else
     bytes = buildPdf(
       {
-        heading: profile.studioName || profile.fullName || 'Kinesis',
+        heading: owner,
         lines: [
           `${data.title} · ${data.patientLabel}`,
-          `${data.payments} ${data.payments === 1 ? 'pagamento' : 'pagamenti'} · creato il ${created}`,
+          `${data.payments} ${data.payments === 1 ? 'pagamento' : 'pagamenti'} · creato il ${formatItalianDate(createdOn)}`,
         ],
-        columns: ['Paziente', 'Importo'],
-        rows: data.rows.map((r) => ({
-          text: r.type === 'payment' ? r.patient : r.label,
-          amount: formatEuro(r.amountCents),
-          bold: r.type !== 'payment',
-          rule: r.type !== 'payment',
-        })),
+        columns: ['Voce', 'Importo'],
+        rows: incomePdfRows(data),
       },
       (page, pages) => `Pagina ${page} di ${pages}`,
     );
-  }
   return { bytes, fileName, mimeType: EXPORT_MIME[format], data };
 }

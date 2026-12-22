@@ -120,11 +120,24 @@ describe('resoconti sul database', () => {
     const xlsx = incomeExportFile(ctx, period, null, 'xlsx');
     expect(xlsx.fileName).toBe('incassi_marzo-2027.xlsx');
     const files = unzipSync(xlsx.bytes);
-    const sheet = strFromU8(files['xl/worksheets/sheet1.xml']!);
-    expect(sheet).toContain('<t xml:space="preserve">Rossi Mario</t>');
-    expect(sheet).toContain('<v>50.00</v>');
-    expect(sheet).toContain('<v>100.00</v>');
-    expect(strFromU8(files['xl/workbook.xml']!)).toContain('name="Incassi marzo 2027"');
+    const workbook = strFromU8(files['xl/workbook.xml']!);
+    expect(workbook).toContain('name="Riepilogo"');
+    expect(workbook).toContain('name="Incassi"');
+    expect(workbook).toContain('name="Per paziente"');
+    const summary = strFromU8(files['xl/worksheets/sheet1.xml']!);
+    expect(summary).toContain('<t xml:space="preserve">Rossi Mario</t>');
+    expect(summary).toContain('<v>100.00</v>');
+    expect(files['xl/charts/chart1.xml']).toBeDefined();
+    const detail = strFromU8(files['xl/worksheets/sheet2.xml']!);
+    expect(detail).toContain('<t xml:space="preserve">Tecarterapia</t>');
+    expect(detail).toContain('<v>50.00</v>');
+    // 02/03/2027 10:00 a Roma: data e ora come valori di Excel.
+    expect(detail).toContain(`<v>${Date.UTC(2027, 2, 2) / 86_400_000 + 25_569}</v>`);
+    expect(detail).toContain(`<v>${600 / 1440}</v>`);
+    expect(detail).toContain('SUBTOTAL(109,G2:G3)');
+    const perPatient = strFromU8(files['xl/worksheets/sheet3.xml']!);
+    expect(perPatient).toContain('Totale Rossi Mario');
+    expect(perPatient).toContain('outlineLevel="1"');
 
     const pdf = incomeExportFile(ctx, period, patientId, 'pdf');
     expect(pdf.fileName).toBe('incassi_marzo-2027_rossi-mario.pdf');
@@ -133,6 +146,7 @@ describe('resoconti sul database', () => {
     expect(text).toContain('/Count 1');
     expect(text.trimEnd().endsWith('%%EOF')).toBe(true);
     const csv = new TextDecoder().decode(incomeExportFile(ctx, period, null, 'csv').bytes);
-    expect(csv).toContain('Totale marzo 2027;100,00');
+    expect(csv).toContain('Totale marzo 2027;;;;;;100,00');
+    expect(csv).toContain('02/03/2027;Rossi Mario;Tecarterapia;02/03/2027;10:00;Carta (POS);50,00');
   });
 });

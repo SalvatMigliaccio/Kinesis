@@ -70,8 +70,10 @@ function textWidth(text: string, size: number): number {
   for (const ch of text) {
     if (/[0-9€]/.test(ch)) units += 556;
     else if (/[ .,\u00a0]/.test(ch)) units += 278;
-    else if (ch === '-') units += 333;
-    else units += 560;
+    else if (ch === '-' || ch === '(' || ch === ')' || ch === '/' || ch === ':') units += 300;
+    else if (/[iljtf]/.test(ch)) units += 260;
+    else if (/[a-zàèéìòù]/.test(ch)) units += 530;
+    else units += 680;
   }
   return (units * size) / 1000;
 }
@@ -89,7 +91,7 @@ export function buildPdf(
 ): Uint8Array {
   const left = PAGE.margin;
   const right = PAGE.width - PAGE.margin;
-  const textMax = right - left - 120;
+  const textMax = right - left - 90;
   const headerHeight = 40 + table.lines.length * 14 + 36;
   const perPage = Math.floor((PAGE.height - PAGE.margin * 2 - headerHeight - 30) / ROW);
   const pages: PdfRow[][] = [];
