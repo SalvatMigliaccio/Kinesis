@@ -249,6 +249,18 @@ function PatientDetail({ patient, onBack }: { patient: PatientRow; onBack?: () =
             ) : null}
             <Button
               compact
+              label={it.patients.report}
+              icon={<MaterialIcons name="insert-chart-outlined" size={18} color={colors.primary} />}
+              variant="secondary"
+              onPress={() =>
+                router.navigate({
+                  pathname: '/reports',
+                  params: { patient: patient.id, at: String(Date.now()) },
+                })
+              }
+            />
+            <Button
+              compact
               label={it.patients.edit}
               variant="secondary"
               onPress={() => {

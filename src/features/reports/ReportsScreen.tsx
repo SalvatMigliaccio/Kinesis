@@ -1,10 +1,10 @@
 /**
- * Report: per ora l'elenco "da incassare" (RF-REP-04 base). I resoconti arrivano in M7.
+ * Report: resoconto degli incassi (RF-REP-01…06, 10, 11) ed elenco "da incassare" (RF-REP-04).
  * Solo un promemoria di quanto resta da ricevere: l'app non incassa nulla (C-11).
  */
 import { MaterialIcons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useState, type ReactNode } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { toCollectList } from '../../application/payments';
@@ -43,6 +43,7 @@ import { PaymentForm } from '../payments/PaymentForm';
 import { SidePanel } from '../shared/SidePanel';
 import { useDbQuery } from '../shared/useDbQuery';
 import { useLayout } from '../shared/useLayout';
+import { IncomeReport } from './IncomeReport';
 
 const t = it.toCollect;
 type Filter = 'all' | Exclude<PeriodKind, 'week'>;
@@ -167,7 +168,7 @@ function PatientGroup({
   );
 }
 
-export function ReportsScreen() {
+function ToCollectView({ switcher }: { switcher: ReactNode }) {
   const { wide, tablet, width } = useLayout();
   const [filter, setFilter] = useState<Filter>('all');
   const [offset, setOffset] = useState(0);
@@ -202,7 +203,9 @@ export function ReportsScreen() {
         ]}
         keyboardShouldPersistTaps="handled"
       >
-        <PageHeader title={t.title} subtitle={t.intro} />
+        <PageHeader title={t.title} subtitle={t.intro}>
+          {switcher}
+        </PageHeader>
         <View style={styles.filters}>
           <Segmented
             options={(['all', 'month', 'quarter', 'year'] as const).map((f) => ({
@@ -259,9 +262,6 @@ export function ReportsScreen() {
             </View>
           ))}
         </View>
-        <Body small muted>
-          {t.reportsSoon}
-        </Body>
       </ScrollView>
       {recording ? (
         <SidePanel title={it.payments.newTitle} onClose={() => setRecording(null)}>
@@ -275,6 +275,39 @@ export function ReportsScreen() {
         </SidePanel>
       ) : null}
     </View>
+  );
+}
+
+type View_ = 'income' | 'toCollect';
+
+/** Due viste con lo stesso selettore; `?patient=` apre il resoconto di un paziente (RF-REP-03). */
+export function ReportsScreen() {
+  const params = useLocalSearchParams<{ patient?: string; view?: string; at?: string }>();
+  const [view, setView] = useState<View_>(params.view === 'toCollect' ? 'toCollect' : 'income');
+  // Un nuovo collegamento dalla scheda paziente riporta al resoconto di quel paziente.
+  const [lastAt, setLastAt] = useState(params.at);
+  if (params.at !== lastAt) {
+    setLastAt(params.at);
+    if (params.patient) setView('income');
+  }
+  const switcher = (
+    <Segmented
+      options={[
+        { value: 'income' as const, label: it.reports.views.income },
+        { value: 'toCollect' as const, label: it.reports.views.toCollect },
+      ]}
+      value={view}
+      onChange={setView}
+    />
+  );
+  return view === 'income' ? (
+    <IncomeReport
+      key={`${params.patient ?? ''}-${params.at ?? ''}`}
+      switcher={switcher}
+      initialPatientId={params.patient ?? null}
+    />
+  ) : (
+    <ToCollectView switcher={switcher} />
   );
 }
 

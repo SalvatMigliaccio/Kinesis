@@ -94,6 +94,7 @@ gantt
 - **Esportazione degli incassi** in **Excel, CSV o PDF**, per **mese, trimestre o anno**, tutti i pazienti (o uno solo, Should), con riepilogo, nome del file e condivisione.
 - **RF:** RF-REP-01…06, RF-REP-10, RF-REP-11, RF-SCH-02.
 - **DoD:** totali verificati con un dataset di controllo calcolato a mano, compresi i confini di settimana, mese e trimestre con l'ora legale (ultima domenica di marzo e di ottobre) e un piano con anticipo versato in un trimestre per sedute del successivo; file aperto correttamente in Excel; file di prova inviato al commercialista (D-10, D-29).
+- **Stato (22/12/2026):** realizzati resoconto con selettore settimana/mese/trimestre/anno, filtro paziente, confronti, grafico, metodi di pagamento e tabella per paziente; esportazione in Excel, CSV e PDF con subtotali per mese; collegamento "Resoconto" dalla scheda paziente. Totali verificati nei test con i confini dell'ora legale e con un anticipo versato nel trimestre prima delle sedute. Resta da mandare un file di prova al commercialista.
 - ✅ **Fine dell'MVP funzionale.**
 
 ## M8 — Rifinitura (≈ 2 settimane)

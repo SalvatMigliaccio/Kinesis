@@ -628,6 +628,7 @@ Finestra **Esporta incassi** (mockup `ReportEsporta`). Al commercialista servono
 - **CA5** Prima di esportare la finestra mostra un **riepilogo** (periodo, pazienti, numero di pagamenti, totale) e il **nome del file**: `incassi_<periodo>[_<paziente>].<formato>`, es. `incassi_novembre-2026.xlsx`, `incassi_t4-2026.pdf`, `incassi_2026.csv`.
 - **CA6** A esportazione finita compare "File pronto" con **Condividi** (menu di sistema: email, WhatsApp, Drive). Prima della condivisione l'app avvisa che il file non è cifrato.
 - **CA7** L'export **non** contiene mai dati della cartella clinica né il nome dei percorsi.
+- **Nota tecnica (22/12/2026):** Excel e PDF si generano dentro l'app, senza moduli nativi né rete (Excel come Office Open XML compresso con `fflate`, PDF A4 con il carattere standard Helvetica); i rimborsi, quando ci saranno, contano in negativo.
 
 ### RF-REP-07 — Export CSV
 **Priorità:** — · **Milestone:** —
