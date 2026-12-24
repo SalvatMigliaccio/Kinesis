@@ -18,7 +18,13 @@ import {
   restoreAppointment,
   setAppointmentStatus,
 } from '../../application/appointments';
-import { appContext, runCommand } from '../../application/runtime';
+import {
+  deleteExternal,
+  getExternalAppointment,
+  listExternalBetween,
+  moveExternal,
+} from '../../application/externalAppointments';
+import { appContext, externalStore, runCommand } from '../../application/runtime';
 import { closuresBetween } from '../../application/closures';
 import {
   getCalendarDisplay,
@@ -54,21 +60,62 @@ import { useDbQuery } from '../shared/useDbQuery';
 import { useLayout } from '../shared/useLayout';
 import {
   AppointmentBlock,
+  EXTERNAL_COLORS,
+  EXTERNAL_EVENT_PREFIX,
   type AppointmentEvent,
   type AppointmentEventData,
 } from './AppointmentBlock';
 import { AppointmentDetail } from './AppointmentDetail';
 import { AppointmentEditor } from './AppointmentEditor';
+import { ExternalAppointmentDetail } from './ExternalAppointmentDetail';
+import { ExternalAppointmentEditor } from './ExternalAppointmentEditor';
 
 type Panel =
   | { kind: 'new'; start: Date }
   | { kind: 'detail'; id: string }
   | { kind: 'edit'; id: string }
   | { kind: 'payment'; id: string; paymentId?: string }
+  | { kind: 'ext-detail'; id: string }
+  | { kind: 'ext-edit'; id: string }
   | { kind: 'date' }
   | null;
 
 const TABLES = ['appointment', 'patient', 'treatment_type', 'payment', 'treatment_plan'] as const;
+
+const isExternalEvent = (id: string) => id.startsWith(EXTERNAL_EVENT_PREFIX);
+const externalId = (eventId: string) => eventId.slice(EXTERNAL_EVENT_PREFIX.length);
+
+/** Nuovo appuntamento: paziente (normale) oppure esterno / convenzionato. */
+function NewAppointmentPanel({
+  start,
+  onSaved,
+  onSavedExternal,
+  onCancel,
+}: {
+  start: Date;
+  onSaved: (id: string) => void;
+  onSavedExternal: (id: string | null, created: number) => void;
+  onCancel: () => void;
+}) {
+  const [kind, setKind] = useState<'patient' | 'external'>('patient');
+  return (
+    <View style={styles.newPanel}>
+      <Segmented
+        options={[
+          { value: 'patient', label: it.external.kindPatient },
+          { value: 'external', label: it.external.kindExternal },
+        ]}
+        value={kind}
+        onChange={setKind}
+      />
+      {kind === 'patient' ? (
+        <AppointmentEditor start={start} onSaved={onSaved} onCancel={onCancel} />
+      ) : (
+        <ExternalAppointmentEditor start={start} onSaved={onSavedExternal} onCancel={onCancel} />
+      )}
+    </View>
+  );
+}
 
 const toLocalDate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -173,30 +220,62 @@ export function CalendarScreen() {
     toIso,
   ]);
 
+  const externals = useDbQuery(
+    ['external_appointment'],
+    () => listExternalBetween(externalStore(), fromIso, toIso),
+    [fromIso, toIso],
+  );
+
   const events = useMemo<AppointmentEvent[]>(() => {
     const now = new Date();
-    return views.map((v) => ({
-      id: v.id,
-      title: shortPatientLabel(v.lastName, v.firstName),
-      start: new Date(v.startAt),
-      end: new Date(v.endAt),
-      color: serviceColor(v.items[0]?.color ?? '').bg,
-      textColor: serviceColor(v.items[0]?.color ?? '').fg,
-      status: v.status,
-      late: needsUpdate(v.status, v.endAt, now),
-      itemCount: v.items.length,
-      narrow: !tablet && mode === 'week',
-      // Da incassare (icona €): seduta svolta o passata con un residuo (RF-CAL-12 CA1).
-      toCollect:
-        (v.status === 'done' || Date.parse(v.endAt) <= now.getTime()) &&
-        v.items.some((i) => i.paidCents < i.dueCents),
-      treatmentLabel: v.items.map((i) => i.treatmentName).join(' + '),
-      timeLabel: instantToLocalTime(v.startAt),
-      // Gli svolti non si trascinano (RF-CAL-09 CA5).
-      draggable: v.status === 'scheduled',
-      durationEditable: v.status === 'scheduled',
+    const narrow = !tablet && mode === 'week';
+    // Esterni / convenzionati: insieme agli altri, con colore ed etichetta propri.
+    const external: AppointmentEvent[] = externals.map((x) => ({
+      id: `${EXTERNAL_EVENT_PREFIX}${x.id}`,
+      title: x.note ?? '',
+      start: new Date(x.startAt),
+      end: new Date(x.endAt),
+      color: EXTERNAL_COLORS.bg,
+      textColor: EXTERNAL_COLORS.fg,
+      status: 'scheduled',
+      late: false,
+      itemCount: 0,
+      narrow,
+      toCollect: false,
+      treatmentLabel:
+        x.sessionNumber != null && x.sessionTotal != null
+          ? it.external.sessionShort(x.sessionNumber, x.sessionTotal)
+          : '',
+      timeLabel: instantToLocalTime(x.startAt),
+      external: true,
+      draggable: true,
+      durationEditable: true,
     }));
-  }, [views, tablet, mode]);
+    return [
+      ...views.map((v) => ({
+        id: v.id,
+        title: shortPatientLabel(v.lastName, v.firstName),
+        start: new Date(v.startAt),
+        end: new Date(v.endAt),
+        color: serviceColor(v.items[0]?.color ?? '').bg,
+        textColor: serviceColor(v.items[0]?.color ?? '').fg,
+        status: v.status,
+        late: needsUpdate(v.status, v.endAt, now),
+        itemCount: v.items.length,
+        narrow: !tablet && mode === 'week',
+        // Da incassare (icona €): seduta svolta o passata con un residuo (RF-CAL-12 CA1).
+        toCollect:
+          (v.status === 'done' || Date.parse(v.endAt) <= now.getTime()) &&
+          v.items.some((i) => i.paidCents < i.dueCents),
+        treatmentLabel: v.items.map((i) => i.treatmentName).join(' + '),
+        timeLabel: instantToLocalTime(v.startAt),
+        // Gli svolti non si trascinano (RF-CAL-09 CA5).
+        draggable: v.status === 'scheduled',
+        durationEditable: v.status === 'scheduled',
+      })),
+      ...external,
+    ];
+  }, [views, externals, tablet, mode]);
 
   const [dayFrom, dayTo] = dayRange(date);
   const pastCount = useDbQuery(
@@ -215,8 +294,42 @@ export function CalendarScreen() {
     [selectedId],
   );
 
+  const selectedExternalId =
+    panel && (panel.kind === 'ext-detail' || panel.kind === 'ext-edit') ? panel.id : null;
+  const selectedExternal = useDbQuery(
+    ['external_appointment'],
+    () =>
+      selectedExternalId ? getExternalAppointment(externalStore(), selectedExternalId) : undefined,
+    [selectedExternalId],
+  );
+
   const onDragEvent = useCallback(
     (event: AppointmentEvent, start: Date, end: Date) => {
+      const resized = start.getTime() === event.start.getTime();
+      const movedText = () => {
+        const iso = start.toISOString();
+        return resized
+          ? it.calendar.resized(Math.round((end.getTime() - start.getTime()) / 60_000))
+          : it.calendar.moved(
+              `${formatLocalDateShort(instantToLocalDate(iso))}, ${instantToLocalTime(iso)}`,
+            );
+      };
+      if (isExternalEvent(event.id)) {
+        // Si sposta solo questa seduta: le altre del ciclo non cambiano.
+        const id = externalId(event.id);
+        const r = runCommand(['external_appointment'], () =>
+          moveExternal(externalStore(), id, start.toISOString(), end.toISOString()),
+        );
+        if (!r.ok) return false;
+        show({
+          text: movedText(),
+          onUndo: () =>
+            runCommand(['external_appointment'], () =>
+              moveExternal(externalStore(), id, r.previous.startAt, r.previous.endAt),
+            ),
+        });
+        return true;
+      }
       const r = runCommand(['appointment'], (ctx) =>
         moveAppointment(ctx, event.id, start.toISOString(), end.toISOString()),
       );
@@ -224,15 +337,9 @@ export function CalendarScreen() {
         if (r.reason === 'done') show({ text: it.calendar.doneNotDraggable });
         return false;
       }
-      const iso = start.toISOString();
       // Stesso inizio: è un ridimensionamento (RF-CAL-10).
-      const resized = start.getTime() === event.start.getTime();
       show({
-        text: resized
-          ? it.calendar.resized(Math.round((end.getTime() - start.getTime()) / 60_000))
-          : it.calendar.moved(
-              `${formatLocalDateShort(instantToLocalDate(iso))}, ${instantToLocalTime(iso)}`,
-            ),
+        text: movedText(),
         onUndo: () =>
           runCommand(['appointment'], (ctx) =>
             moveAppointment(ctx, event.id, r.previous.startAt, r.previous.endAt, {
@@ -256,6 +363,15 @@ export function CalendarScreen() {
     });
   }
 
+  /** Eliminazione definitiva di un esterno: solo questa seduta o anche le successive del ciclo. */
+  function removeExternal(id: string, scope: 'one' | 'following') {
+    const n = runCommand(['external_appointment'], () =>
+      deleteExternal(externalStore(), id, scope),
+    );
+    setPanel(null);
+    if (n > 0) show({ text: it.external.deleted(n) });
+  }
+
   // "Segna pagato" (RF-PAG-01): un tocco, poi avviso con "Annulla" per circa 5 secondi.
   function markPaid(appointmentId: string) {
     const r = runCommand(['payment'], (ctx) => markAppointmentPaid(ctx, appointmentId));
@@ -275,15 +391,25 @@ export function CalendarScreen() {
       ? c.pickDate
       : panel?.kind === 'new'
         ? it.appointment.newTitle
-        : panel?.kind === 'edit'
-          ? it.appointment.editTitle
-          : panel?.kind === 'payment'
-            ? panel.paymentId
-              ? it.payments.editTitle
-              : it.payments.newTitle
-            : selected
-              ? capitalize(format(new Date(selected.startAt), 'EEEE d MMMM', { locale: itLocale }))
-              : '';
+        : panel?.kind === 'ext-edit'
+          ? it.external.editTitle
+          : panel?.kind === 'ext-detail'
+            ? selectedExternal
+              ? capitalize(
+                  format(new Date(selectedExternal.startAt), 'EEEE d MMMM', { locale: itLocale }),
+                )
+              : ''
+            : panel?.kind === 'edit'
+              ? it.appointment.editTitle
+              : panel?.kind === 'payment'
+                ? panel.paymentId
+                  ? it.payments.editTitle
+                  : it.payments.newTitle
+                : selected
+                  ? capitalize(
+                      format(new Date(selected.startAt), 'EEEE d MMMM', { locale: itLocale }),
+                    )
+                  : '';
 
   return (
     <View style={styles.root}>
@@ -385,7 +511,13 @@ export function CalendarScreen() {
             theme={CALENDAR_THEME}
             onChangeDate={(d) => setDate(d)}
             onDragEvent={onDragEvent}
-            onPressEvent={(e) => setPanel({ kind: 'detail', id: e.id })}
+            onPressEvent={(e) =>
+              setPanel(
+                isExternalEvent(e.id)
+                  ? { kind: 'ext-detail', id: externalId(e.id) }
+                  : { kind: 'detail', id: e.id },
+              )
+            }
             onPressCell={(d) => {
               if (mode === 'month') {
                 setDate(d);
@@ -419,11 +551,31 @@ export function CalendarScreen() {
               }}
             />
           ) : panel.kind === 'new' ? (
-            <AppointmentEditor
+            <NewAppointmentPanel
               start={panel.start}
               onSaved={(id) => setPanel({ kind: 'detail', id })}
+              onSavedExternal={(id, created) => {
+                setPanel(id ? { kind: 'ext-detail', id } : null);
+                show({ text: it.external.created(created) });
+              }}
               onCancel={() => setPanel(null)}
             />
+          ) : panel.kind === 'ext-edit' && selectedExternal ? (
+            <ExternalAppointmentEditor
+              key={selectedExternal.id}
+              external={selectedExternal}
+              onSaved={() => setPanel({ kind: 'ext-detail', id: selectedExternal.id })}
+              onCancel={() => setPanel({ kind: 'ext-detail', id: selectedExternal.id })}
+            />
+          ) : panel.kind === 'ext-detail' ? (
+            selectedExternal ? (
+              <ExternalAppointmentDetail
+                key={selectedExternal.id}
+                external={selectedExternal}
+                onEdit={() => setPanel({ kind: 'ext-edit', id: selectedExternal.id })}
+                onDelete={(scope) => removeExternal(selectedExternal.id, scope)}
+              />
+            ) : null
           ) : panel.kind === 'payment' && selected ? (
             <PaymentForm
               key={`${selected.id}-${panel.paymentId ?? 'new'}`}
@@ -546,6 +698,7 @@ const styles = StyleSheet.create({
   },
   titleSmall: { fontSize: 17 },
   markPast: { alignItems: 'flex-start' },
+  newPanel: { gap: spacing.md },
   calendar: {
     flex: 1,
     borderRadius: 20,

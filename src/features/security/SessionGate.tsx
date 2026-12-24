@@ -6,6 +6,8 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
 
 import { clearDocumentTempFiles, maintainDocuments } from '../../application/documentActions';
+import { purgeEndedExternal, scheduleExternalPurge } from '../../application/externalAppointments';
+import { externalStore, runCommand } from '../../application/runtime';
 import { session, webDevPreview, type SessionState } from '../../application/session';
 import { it } from '../../i18n/it';
 import { Body, Button, Screen, Title } from '../../ui/components';
@@ -15,6 +17,16 @@ import { UnlockScreen } from './UnlockScreen';
 import { useSession } from './useSession';
 
 const selectStatus = (s: SessionState) => s.status;
+
+/** Pulizia degli appuntamenti esterni terminati (solo la loro tabella). */
+function purgeExternal() {
+  try {
+    // Aggiorna sempre il calendario dopo la pulizia. Nessun log: la nota non deve finirci.
+    runCommand(['external_appointment'], (ctx) => purgeEndedExternal(ctx, externalStore()));
+  } catch {
+    // App bloccata nel frattempo: si riprova al prossimo sblocco.
+  }
+}
 const selectError = (s: SessionState) => s.errorMessage;
 
 function WebPreviewBanner() {
@@ -66,6 +78,12 @@ function GateContent({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (status === 'unlocked') void maintainDocuments();
     else if (status === 'locked') clearDocumentTempFiles();
+  }, [status]);
+
+  // Appuntamenti esterni terminati: si eliminano all'apertura del database e poi periodicamente.
+  useEffect(() => {
+    if (status !== 'unlocked') return;
+    return scheduleExternalPurge(purgeExternal);
   }, [status]);
 
   switch (status) {

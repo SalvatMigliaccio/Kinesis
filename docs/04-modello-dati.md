@@ -328,6 +328,9 @@ Indice locale dei file cifrati presenti in `Kinesis Backup/allegati`: `sha256` (
 ### 3.14 `setting`, `backup_log`, `calendar_closure`
 Come la v0.4. In `backup_log` si aggiunge `documents_count`. Nuove chiavi di `setting`: `document_trash_days` (default 30), `installment_reminder_template` (Should).
 
+### 3.14b Appuntamenti esterni / convenzionati — **non stanno nel database**
+Promemoria in calendario di sedute gestite in un **altro gestionale** (pazienti convenzionati): non fanno parte dei dati di Kinesis. Stanno in un piccolo file cifrato a parte (`document/external/external.bin`, AES-256-GCM con chiave ricavata via HKDF da quella del database, leggibile solo ad app sbloccata). Per ogni appuntamento: `id`, inizio, fine, nota (al massimo 40 caratteri, solo iniziali) e, per i cicli, id del ciclo, numero e totale della seduta. Nessun collegamento ad anagrafica, pagamenti o percorsi; nessuna tabella dei cicli. La numerazione resta quella della creazione ("Seduta 3 di 10" anche se 1 e 2 non ci sono più). Ogni appuntamento si elimina definitivamente quando passa l'ora di fine (pulizia allo sblocco e ogni 15 minuti); quando non ne resta nessuno il file si elimina. Mai in rendicontazione, statistiche, pagamenti, esportazioni, anagrafica, log o **backup**. La migrazione 0001 aveva creato la tabella `external_appointment`, la 0002 la elimina; le tabelle del backup non sono cambiate, quindi i backup dello schema 1 restano ripristinabili (`OLDEST_RESTORABLE_SCHEMA`).
+
 ### 3.15 Modifiche rispetto alla v0.4 (da riportare nello schema Drizzle)
 | v0.4 | v0.5 |
 |---|---|
@@ -371,7 +374,7 @@ La migrazione `0000_init` non è ancora rilasciata (`drizzle/released.json` è v
 - L'uso di un importo disponibile sul piano o di un credito **non** è un nuovo incasso.
 
 ### 5.2 Sovrapposizioni
-Ammesse (D-03); vale anche per le sedute generate dai piani.
+Ammesse (D-03); vale anche per le sedute generate dai piani. Le anteprime (sedute del piano, ciclo esterno) le segnalano contando sia gli appuntamenti normali sia quelli esterni.
 
 ### 5.3 Stati
 `scheduled` ↔ `done`; disdetta e assenza = eliminazione (§5.6).

@@ -13,9 +13,11 @@ import {
 } from '../data/db';
 import { migrateTo } from '../data/migrator';
 import type { AccessCodeKind, AccessCodeProblem } from '../domain/security';
+import { deviceExternalFile } from '../infra/external/externalFile';
 import { deviceBiometrics } from '../infra/security/biometrics';
 import { secureStoreKeyring } from '../infra/security/keyring';
 import { secureRandomBytes } from '../infra/platform/random';
+import { externalKeyFromDbKey, openExternalStore, type ExternalStore } from './externalStore';
 import { createSecurityService, type UnlockResult } from './security';
 
 export type SessionStatus = 'starting' | 'needs_setup' | 'locked' | 'unlocked' | 'error';
@@ -23,6 +25,8 @@ export type SessionStatus = 'starting' | 'needs_setup' | 'locked' | 'unlocked' |
 export interface SessionState {
   status: SessionStatus;
   database: OpenDatabase | null;
+  /** Convenzionati: archivio cifrato separato dal database, in memoria solo ad app sbloccata. */
+  externalStore: ExternalStore | null;
   errorMessage: string | null;
   biometricsAvailable: boolean;
   codeKind: AccessCodeKind | null;
@@ -50,6 +54,7 @@ export const security = createSecurityService({
 export const sessionStore = createStore<SessionState>(() => ({
   status: 'starting',
   database: null,
+  externalStore: null,
   errorMessage: null,
   biometricsAvailable: false,
   codeKind: null,
@@ -72,9 +77,15 @@ function openAndMigrate(dbKey: string): OpenDatabase {
 function enterUnlocked(dbKey: string) {
   try {
     const database = openAndMigrate(dbKey);
+    const externalStore = openExternalStore(
+      deviceExternalFile,
+      externalKeyFromDbKey(dbKey),
+      secureRandomBytes,
+    );
     sessionStore.setState({
       status: 'unlocked',
       database,
+      externalStore,
       errorMessage: null,
       lastActivityAt: Date.now(),
     });
@@ -82,6 +93,7 @@ function enterUnlocked(dbKey: string) {
     sessionStore.setState({
       status: 'error',
       database: null,
+      externalStore: null,
       errorMessage: error instanceof Error ? error.message : String(error),
     });
   }
@@ -158,7 +170,7 @@ export const session = {
     const { database, status } = sessionStore.getState();
     if (status !== 'unlocked') return;
     closeDatabase(database);
-    sessionStore.setState({ status: 'locked', database: null });
+    sessionStore.setState({ status: 'locked', database: null, externalStore: null });
   },
 
   touch() {
@@ -171,6 +183,13 @@ export const session = {
     if (status === 'unlocked' && now - lastActivityAt >= lockTimeoutMs) session.lock();
   },
 };
+
+/** Archivio dei convenzionati; come il database, solo dietro il gate di sblocco. */
+export function requireExternalStore(): ExternalStore {
+  const { externalStore } = sessionStore.getState();
+  if (!externalStore) throw new Error('Archivio non disponibile: app bloccata');
+  return externalStore;
+}
 
 /** Database aperto; da usare solo nelle schermate dietro il gate di sblocco. */
 export function requireDatabase(): OpenDatabase {

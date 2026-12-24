@@ -6,13 +6,19 @@ import { createStore } from 'zustand/vanilla';
 
 import { secureRandomBytes } from '../infra/platform/random';
 import { makeIdGenerator, type AppContext, type TableName } from './context';
-import { requireDatabase } from './session';
+import type { ExternalStore } from './externalStore';
+import { requireDatabase, requireExternalStore } from './session';
 
 const now = () => new Date();
 const newId = makeIdGenerator(now, secureRandomBytes);
 
 export function appContext(): AppContext {
   return { db: requireDatabase().db, now, newId };
+}
+
+/** Archivio cifrato dei convenzionati (fuori dal database). */
+export function externalStore(): ExternalStore {
+  return requireExternalStore();
 }
 
 export type DataVersions = Record<TableName, number>;
@@ -27,6 +33,7 @@ export const dataVersionStore = createStore<DataVersions>(() => ({
   calendar_closure: 0,
   treatment_plan: 0,
   document: 0,
+  external_appointment: 0,
 }));
 
 export function notifyChanged(...tables: TableName[]): void {

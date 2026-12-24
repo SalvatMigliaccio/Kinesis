@@ -11,7 +11,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } fr
 import { toCollectList } from '../../application/payments';
 import { itemsPlanInfo } from '../../application/plans';
 import { upcomingReminders } from '../../application/reminders';
-import { appContext } from '../../application/runtime';
+import { listExternalBetween, nextExternal } from '../../application/externalAppointments';
+import { appContext, externalStore } from '../../application/runtime';
 import {
   listAppointmentsBetween,
   nextAppointment,
@@ -19,6 +20,7 @@ import {
 } from '../../data/repositories/appointments';
 import { incomeBetween } from '../../data/repositories/payments';
 import { appointmentTotal, durationMinutes, needsUpdate } from '../../domain/appointments';
+import type { ExternalAppointment } from '../../domain/externalAppointments';
 import { formatEuro } from '../../domain/money';
 import { displayName } from '../../domain/patients';
 import { monthBounds, percentChange } from '../../domain/payments';
@@ -38,6 +40,7 @@ import {
   spacing,
 } from '../../ui/theme';
 import { DownloadBackupButton, healthTone, useBackupStatus } from '../backup/BackupCard';
+import { EXTERNAL_COLORS } from '../calendar/AppointmentBlock';
 import { appointmentPayment } from '../calendar/AppointmentDetail';
 import { openReminder } from '../reminders/RemindersScreen';
 import { useDbQuery } from '../shared/useDbQuery';
@@ -90,8 +93,61 @@ function Panel({
   );
 }
 
+/** Prossimo appuntamento esterno / convenzionato in evidenza: solo promemoria, senza paziente. */
+function ExternalHero({ x, now }: { x: ExternalAppointment; now: Date }) {
+  const e = it.external;
+  const details = [
+    x.sessionNumber != null && x.sessionTotal != null
+      ? e.sessionOf(x.sessionNumber, x.sessionTotal)
+      : null,
+    it.treatments.minutes(durationMinutes(x.startAt, x.endAt)),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <View style={styles.hero}>
+      <Text style={styles.heroKicker}>
+        {h.nextLabel.toUpperCase()} · {whenLabel(x.startAt, now).toUpperCase()}
+      </Text>
+      <Text style={styles.heroTime}>
+        {instantToLocalTime(x.startAt)} – {instantToLocalTime(x.endAt)}
+      </Text>
+      <Text style={styles.heroName}>{x.note ? `${e.title} · ${x.note}` : e.title}</Text>
+      <Text style={styles.heroSub}>{details}</Text>
+      <View style={styles.heroActions}>
+        <HeroButton
+          label={it.agenda.openCalendar}
+          icon="event"
+          primary
+          onPress={() => router.navigate('/calendar')}
+        />
+      </View>
+    </View>
+  );
+}
+
+/** "tra 20 minuti" lo stesso giorno entro 6 ore, altrimenti la data per esteso. */
+function whenLabel(startAt: string, now: Date): string {
+  const minutes = Math.round((Date.parse(startAt) - now.getTime()) / 60_000);
+  const sameDay = instantToLocalDate(startAt) === instantToLocalDate(now);
+  return sameDay && minutes < 6 * 60
+    ? h.inMinutes(minutes)
+    : longItalianDate(instantToLocalDate(startAt));
+}
+
 /** Prossimo appuntamento in evidenza (blu), come nel mockup. */
-function NextHero({ next, now }: { next: AppointmentView | undefined; now: Date }) {
+function NextHero({
+  next,
+  external,
+  now,
+}: {
+  next: AppointmentView | undefined;
+  /** Prossimo convenzionato: si mostra se inizia prima del prossimo appuntamento normale. */
+  external: ExternalAppointment | undefined;
+  now: Date;
+}) {
+  if (external && (!next || external.startAt < next.startAt))
+    return <ExternalHero x={external} now={now} />;
   if (!next)
     return (
       <View style={[styles.hero, styles.heroEmpty]}>
@@ -110,12 +166,7 @@ function NextHero({ next, now }: { next: AppointmentView | undefined; now: Date 
         </View>
       </View>
     );
-  const minutes = Math.round((Date.parse(next.startAt) - now.getTime()) / 60_000);
-  const sameDay = instantToLocalDate(next.startAt) === instantToLocalDate(now);
-  const when =
-    sameDay && minutes < 6 * 60
-      ? h.inMinutes(minutes)
-      : longItalianDate(instantToLocalDate(next.startAt));
+  const when = whenLabel(next.startAt, now);
   const info = itemsPlanInfo(appContext(), next.items);
   const first = next.items[0];
   const plan = first ? info.get(first.id) : undefined;
@@ -241,25 +292,82 @@ function agendaStatus(a: AppointmentView, nextId: string | undefined, now: Date)
   return 'scheduled';
 }
 
+/** Riga dell'agenda per un appuntamento esterno / convenzionato: solo promemoria, senza importo. */
+function ExternalAgendaRow({ x, isNext }: { x: ExternalAppointment; isNext: boolean }) {
+  const e = it.external;
+  const position =
+    x.sessionNumber != null && x.sessionTotal != null
+      ? `${e.sessionOf(x.sessionNumber, x.sessionTotal)} · `
+      : '';
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => router.navigate('/calendar')}
+      style={({ pressed }) => [styles.agendaRow, pressed && styles.rowPressed]}
+    >
+      <Text style={styles.agendaTime}>{instantToLocalTime(x.startAt)}</Text>
+      <View style={[styles.dot, { backgroundColor: EXTERNAL_COLORS.border }]} />
+      <View style={styles.flex}>
+        <Text style={styles.agendaName} numberOfLines={1}>
+          {x.note ? `${e.title} · ${x.note}` : e.title}
+        </Text>
+        <Text style={styles.agendaSub} numberOfLines={1}>
+          {position}
+          {it.treatments.minutes(durationMinutes(x.startAt, x.endAt))}
+        </Text>
+      </View>
+      <View style={styles.agendaEnd}>
+        {isNext ? (
+          <View style={[styles.chip, { backgroundColor: STATUS_TONE.next.bg }]}>
+            <Text style={[styles.chipText, { color: STATUS_TONE.next.fg }]}>{h.status.next}</Text>
+          </View>
+        ) : null}
+        <View style={[styles.chip, { backgroundColor: EXTERNAL_COLORS.bg }]}>
+          <Text style={[styles.chipText, { color: EXTERNAL_COLORS.fg }]}>{e.badge}</Text>
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+type AgendaEntry =
+  { kind: 'patient'; a: AppointmentView } | { kind: 'external'; x: ExternalAppointment };
+
 function Agenda({
   items,
+  externals,
   nextId,
   now,
   compact,
 }: {
   items: AppointmentView[];
+  externals: ExternalAppointment[];
   nextId?: string;
   now: Date;
   compact: boolean;
 }) {
+  // Convenzionati insieme agli altri, in ordine di orario.
+  const entries: AgendaEntry[] = [
+    ...items.map((a) => ({ kind: 'patient' as const, a })),
+    ...externals.map((x) => ({ kind: 'external' as const, x })),
+  ].sort((p, q) =>
+    (p.kind === 'patient' ? p.a.startAt : p.x.startAt).localeCompare(
+      q.kind === 'patient' ? q.a.startAt : q.x.startAt,
+    ),
+  );
   return (
     <Panel
       title={it.agenda.today}
       action={{ label: h.openCalendar, onPress: () => router.navigate('/calendar') }}
     >
-      {items.length === 0 ? <Text style={styles.muted}>{it.agenda.empty}</Text> : null}
+      {entries.length === 0 ? <Text style={styles.muted}>{it.agenda.empty}</Text> : null}
       <View>
-        {items.map((a) => {
+        {entries.map((entry) => {
+          if (entry.kind === 'external')
+            return (
+              <ExternalAgendaRow key={entry.x.id} x={entry.x} isNext={entry.x.id === nextId} />
+            );
+          const a = entry.a;
           const status = agendaStatus(a, nextId, now);
           const tone = STATUS_TONE[status];
           return (
@@ -341,9 +449,26 @@ export function HomeScreen() {
       ),
     [todayLocal],
   );
+  const externalsToday = useDbQuery(
+    ['external_appointment'],
+    (db) =>
+      listExternalBetween(
+        externalStore(),
+        localToInstant(todayLocal),
+        localToInstant(addDays(todayLocal, 1)),
+      ),
+    [todayLocal],
+  );
   const next = useDbQuery([...tables], (db) => nextAppointment(db, `${nowMinute}:00.000Z`), [
     nowMinute,
   ]);
+  const nextExt = useDbQuery(
+    ['external_appointment'],
+    () => nextExternal(externalStore(), `${nowMinute}:00.000Z`),
+    [nowMinute],
+  );
+  // Il prossimo in assoluto, normale o convenzionato (stesso criterio: inizia dopo adesso).
+  const nextId = nextExt && (!next || nextExt.startAt < next.startAt) ? nextExt.id : next?.id;
   const reminders = useDbQuery(
     ['appointment', 'setting'],
     () => {
@@ -480,7 +605,7 @@ export function HomeScreen() {
 
           <View style={[styles.row, !twoColumns && styles.column]}>
             <View style={twoColumns ? styles.main : undefined}>
-              <NextHero next={next} now={now} />
+              <NextHero next={next} external={nextExt} now={now} />
             </View>
             <View style={twoColumns ? styles.side : undefined}>
               <DateCard now={now} compact={!twoColumns} />
@@ -492,7 +617,8 @@ export function HomeScreen() {
               <Agenda
                 compact={!twoColumns}
                 items={today}
-                {...(next ? { nextId: next.id } : {})}
+                externals={externalsToday}
+                {...(nextId ? { nextId } : {})}
                 now={now}
               />
             </View>

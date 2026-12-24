@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { generateAppointments, previewGeneration } from '../../application/plans';
-import { appContext, runCommand } from '../../application/runtime';
+import { appContext, externalStore, runCommand } from '../../application/runtime';
 import { parseTime } from '../../domain/appointments';
 import { WEEKDAYS_FROM_MONDAY } from '../../domain/calendarDisplay';
 import type { WeeklySlot } from '../../domain/plans';
@@ -61,6 +61,7 @@ export function GeneratePanel({
         ? previewGeneration(appContext(), planId, {
             fromOn,
             slots,
+            externalBusy: externalStore().all(),
             ...(howMany === 'all' ? {} : { limit: howMany }),
           })
         : [],

@@ -34,6 +34,37 @@ describe('migratore', () => {
     );
   });
 
+  it('i convenzionati escono dal database e tutti gli altri dati restano', () => {
+    // Un dispositivo che aveva già la tabella (schema 2) con dentro dei convenzionati.
+    const { raw, executor } = createTestDatabase(2);
+    const now = "'2026-12-11T10:00:00Z'";
+    raw.exec(
+      `INSERT INTO patient (id, first_name, last_name, search_key, created_at, updated_at) VALUES ('p', 'Mario', 'Rossi', 'rossi mario', ${now}, ${now})`,
+    );
+    raw.exec(
+      `INSERT INTO appointment (id, patient_id, start_at, end_at, created_at, updated_at) VALUES ('a', 'p', '2026-12-12T08:00:00Z', '2026-12-12T08:45:00Z', ${now}, ${now})`,
+    );
+    raw.exec(
+      `INSERT INTO external_appointment (id, start_at, end_at, note) VALUES ('x', '2026-12-12T09:00:00Z', '2026-12-12T09:45:00Z', 'M.R.')`,
+    );
+    const dump = () => ({
+      patients: raw.prepare('SELECT * FROM patient').all(),
+      appointments: raw.prepare('SELECT * FROM appointment').all(),
+    });
+    const before = dump();
+    expect(migrateTo(executor, testMigrations)).toBe(latestVersion(testMigrations));
+    expect(dump()).toEqual(before);
+    const tables = raw.prepare("SELECT name FROM sqlite_master WHERE name LIKE '%external%'").all();
+    expect(tables).toEqual([]);
+  });
+
+  it('un database nuovo non ha nessuna tabella dei convenzionati', () => {
+    const { raw } = createTestDatabase();
+    expect(
+      raw.prepare("SELECT name FROM sqlite_master WHERE name LIKE '%external%'").all(),
+    ).toEqual([]);
+  });
+
   it('è idempotente', () => {
     const { executor } = createTestDatabase();
     expect(pendingMigrations(executor, testMigrations)).toHaveLength(0);

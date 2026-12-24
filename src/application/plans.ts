@@ -228,7 +228,13 @@ export interface GenerationPreviewItem extends GeneratedSession {
 export function previewGeneration(
   ctx: AppContext,
   planId: string,
-  options: { fromOn: LocalDate; slots: WeeklySlot[]; limit?: number },
+  options: {
+    fromOn: LocalDate;
+    slots: WeeklySlot[];
+    limit?: number;
+    /** Orari dei convenzionati (archivio separato dal database): occupano anche loro l'orario. */
+    externalBusy?: readonly { startAt: string; endAt: string }[];
+  },
 ): GenerationPreviewItem[] {
   const lines = planLines(ctx.db, planId);
   const used: Record<string, number> = {};
@@ -241,7 +247,13 @@ export function previewGeneration(
     ...(options.limit ? { limit: options.limit } : {}),
   });
   if (sessions.length === 0) return [];
-  const existing = listAppointmentsBetween(ctx.db, sessions[0]!.startAt, sessions.at(-1)!.endAt);
+  const from = sessions[0]!.startAt;
+  const to = sessions.at(-1)!.endAt;
+  // Anche gli appuntamenti esterni / convenzionati occupano l'orario (solo informativo).
+  const existing = [
+    ...listAppointmentsBetween(ctx.db, from, to),
+    ...(options.externalBusy ?? []).filter((x) => x.startAt < to && x.endAt > from),
+  ];
   const byLine = new Map(lines.map((l) => [l.id, l]));
   return sessions.map((s) => ({
     ...s,

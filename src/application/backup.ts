@@ -45,6 +45,14 @@ export interface BackupDeps {
   vault: Vault;
 }
 
+/**
+ * Schema più vecchio i cui backup si ripristinano così come sono: dalla versione 1 le tabelle che
+ * vanno nel backup (`BACKUP_TABLES`) non sono cambiate. Le migrazioni 2 e 3 hanno solo aggiunto e
+ * poi tolto `external_appointment` (i convenzionati ora non stanno nel database). Va alzato con la
+ * prima migrazione che modifica una tabella del backup.
+ */
+export const OLDEST_RESTORABLE_SCHEMA = 1;
+
 export type BackupKind = 'manual' | 'auto' | 'pre_restore' | 'pre_migration' | 'pre_reset';
 export type BackupDestination = 'file' | 'drive' | 'local';
 
@@ -195,9 +203,9 @@ export async function restoreBackup(
     if (e instanceof KbakError) return { ok: false, code: e.code };
     throw e;
   }
-  // Un backup di uno schema precedente andrà migrato in un DB temporaneo (§9.4 punto 3): oggi
-  // esiste un solo schema, quindi non può succedere; lo si rifiuta finché non serve davvero.
-  if (manifest.schemaVersion < deps.schemaVersion) return { ok: false, code: 'schema_older' };
+  // Un backup di uno schema più vecchio di OLDEST_RESTORABLE_SCHEMA andrà migrato in un DB
+  // temporaneo (§9.4 punto 3); quelli da lì in poi hanno le stesse tabelle di backup di oggi.
+  if (manifest.schemaVersion < OLDEST_RESTORABLE_SCHEMA) return { ok: false, code: 'schema_older' };
 
   const failed = async (code: Extract<RestoreResult, { ok: false }>['code']) => {
     await removeOrphanFiles(ctx, deps.vault);

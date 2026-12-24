@@ -25,4 +25,6 @@ export type TableName =
   | 'payment'
   | 'calendar_closure'
   | 'treatment_plan'
-  | 'document';
+  | 'document'
+  /** Non è una tabella: l'archivio cifrato dei convenzionati, fuori dal database. */
+  | 'external_appointment';

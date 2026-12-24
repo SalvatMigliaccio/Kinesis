@@ -27,6 +27,8 @@ export const BACKUP_TABLES = [
   'setting',
 ] as const satisfies readonly (keyof typeof schema)[];
 // backupBlob e backupLog sono locali al dispositivo e non viaggiano nel backup.
+// I convenzionati non stanno nel database (archivio cifrato a parte): non vanno nel backup e il
+// ripristino non li tocca.
 
 export type BackupTableName = (typeof BACKUP_TABLES)[number];
 export type SnapshotTables = Record<BackupTableName, Record<string, unknown>[]>;

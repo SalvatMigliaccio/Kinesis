@@ -8,6 +8,20 @@
       "when": 1796985647252,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798112515587,
+      "tag": "0001_external_appointment",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798119212726,
+      "tag": "0002_drop_external_appointment",
+      "breakpoints": true
     }
   ]
 }
