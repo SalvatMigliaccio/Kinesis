@@ -1,0 +1,5 @@
+{
+  "0000_init.sql": "41a2fde5803f12e62f5e94bb3410aef22590f1439849d42ee0f1770382fbeff2",
+  "0001_external_appointment.sql": "6ba6f53059230a259ebc5b7817365d11e56dc19e6d4b7ea75ce548ec86367063",
+  "0002_drop_external_appointment.sql": "7fdcd28a7e6c3f28a773bdad977c22622db14e6881aeb6f118592b670acdc79e"
+}
