@@ -1,0 +1,60 @@
+# Release dell'APK su GitHub: a ogni tag `v*` (es. `git tag v0.1.1 && git push origin v0.1.1`)
+# controlla il progetto, compila l'APK con EAS (profilo `preview`) e lo allega a una release.
+# L'ultima versione si scarica sempre da:
+#   https://github.com/SalvatMigliaccio/Kinesis/releases/latest/download/kinesis.apk
+# Richiede il secret `EXPO_TOKEN` (expo.dev → Account settings → Access tokens).
+name: Release APK
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-apk
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # Stessi controlli del CI: non si rilascia un APK che non li passa.
+      - run: npm run check
+      - name: Le migrazioni rilasciate non devono cambiare
+        run: node scripts/check-migrations.mjs
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Build dell'APK su EAS
+        run: |
+          eas build --platform android --profile preview --non-interactive --wait --json \
+            --message "Release ${GITHUB_REF_NAME}" > build.json
+          url=$(node -e "const b=require('./build.json'); console.log((Array.isArray(b)?b[0]:b).artifacts.buildUrl)")
+          curl -fsSL "$url" -o kinesis.apk
+          ls -l kinesis.apk
+
+      - name: Release su GitHub
+        uses: softprops/action-gh-release@v2
+        with:
+          # Avviato a mano senza tag: release con il numero dell'esecuzione.
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
+          name: Kinesis ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}
+          files: kinesis.apk
+          generate_release_notes: true
+          make_latest: true
